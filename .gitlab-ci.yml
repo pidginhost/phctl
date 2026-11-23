@@ -25,13 +25,13 @@ default:
 
 fmt:
   stage: check
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   script:
     - test -z "$(gofmt -l .)"
 
 vet:
   stage: check
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   script:
     - go vet ./...
 
@@ -43,7 +43,7 @@ lint:
 
 test:
   stage: check
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   before_script:
     - go install gotest.tools/gotestsum@latest
   script:
@@ -78,7 +78,7 @@ test:
 # suite on real arm64 hardware (mac1's Colima VM). Coverage is gated in `test`.
 test:linux-arm64:
   stage: check
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   tags: [arm64]
   script:
     - go test -race $(go list ./... | grep -v /e2e)
@@ -90,7 +90,7 @@ test:linux-arm64:
 # resource_group serialises the job across every pipeline in this project.
 e2e:
   stage: check
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   resource_group: e2e-live-api
   rules:
     - if: $PIDGINHOST_API_TOKEN
@@ -99,13 +99,13 @@ e2e:
 
 build:check:
   stage: check
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   script:
     - go build ./...
 
 .build_template: &build_template
   stage: build
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   rules:
     - if: $CI_COMMIT_TAG
   script:
@@ -227,7 +227,7 @@ deploy:github:
 
 release:gitlab:
   stage: release
-  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  image: registry.gitlab.com/gitlab-org/release-cli:latest@sha256:3f52d526f48e8d10625c722fa6d6423ee82aadeae1b1aa91f07b62551d96dacf
   rules:
     - if: $CI_COMMIT_TAG
   needs:
@@ -270,7 +270,7 @@ release:gitlab:
 
 release:github:
   stage: release
-  image: golang:1.26.10
+  image: golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551
   rules:
     - if: $CI_COMMIT_TAG
   needs:
