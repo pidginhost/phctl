@@ -29,7 +29,7 @@ const sdkNetworkJSON = `{"id":7,"slug":"private","address":"192.0.2.0/24",
 
 const sdkBucketJSON = `{"billing":null,"id":7,"name":"assets","full_name":"c1-assets",
 	"quota_gb":50,"used_bytes":3221225472,"object_count":2147483648,
-	"public_read":false,"status":"active","endpoint":"https://s3.example.test",
+	"public_read":false,"destroy_protection":false,"status":"active","endpoint":"https://s3.example.test",
 	"region":"eu-1","created":"2026-08-18T10:00:00Z"}`
 
 const sdkDedicatedJSON = `{"billing":null,"hardware":null,"id":7,"hostname":"metal.example.test",
