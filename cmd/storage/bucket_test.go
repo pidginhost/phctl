@@ -21,7 +21,7 @@ const (
 )
 
 const bucketJSON = `{"billing":null,"id":7,"name":"assets","full_name":"c1-assets","quota_gb":50,` +
-	`"used_bytes":1048576,"object_count":12,"public_read":false,"status":"active",` +
+	`"used_bytes":1048576,"object_count":12,"public_read":false,"destroy_protection":false,"status":"active",` +
 	`"endpoint":"https://s3.example","region":"eu-1","created":"2026-08-18T10:00:00Z"}`
 
 type stub struct {
