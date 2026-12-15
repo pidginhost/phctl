@@ -74,7 +74,15 @@ func (c *Config) lookup(name string) (Context, error) {
 	if conn, ok := c.Contexts[name]; ok {
 		return conn, nil
 	}
-	return Context{}, fmt.Errorf("unknown context %q (saved: %s)", name, strings.Join(c.savedNames(), ", "))
+	return Context{}, c.unknownContext(name)
+}
+
+func (c *Config) unknownContext(name string) error {
+	saved := "none"
+	if names := c.savedNames(); len(names) > 0 {
+		saved = strings.Join(names, ", ")
+	}
+	return fmt.Errorf("unknown context %q (saved: %s)", name, saved)
 }
 
 // savedNames lists default first, when it has a token, then the rest by name.

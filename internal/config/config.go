@@ -124,50 +124,22 @@ func Load() (*Config, error) {
 	return cfg, nil
 }
 
+// Save merges the values the caller set into the config file. It never persists
+// values that came from the environment.
 func Save(cfg *Config) error {
-	dir, err := Dir()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-
-	path, err := Path()
-	if err != nil {
-		return err
-	}
-
-	// Only save token and API URL that were explicitly set by the user.
-	// Do not persist env-var-sourced values.
-	saveCfg := &Config{}
-
-	// Load the existing file to preserve user-set values
-	data, err := os.ReadFile(path)
-	if err == nil {
-		if err := yaml.Unmarshal(data, saveCfg); err != nil {
-			return fmt.Errorf("parsing existing config: %w", err)
+	return edit(func(saved *Config) error {
+		if cfg.AuthToken != "" {
+			saved.AuthToken = cfg.AuthToken
 		}
-	}
-
-	// Override with the values the caller set
-	if cfg.AuthToken != "" {
-		saveCfg.AuthToken = cfg.AuthToken
-	}
-	if cfg.APIURL != "" && cfg.APIURL != DefaultAPIURL {
-		saveCfg.APIURL = cfg.APIURL
-	}
-	if cfg.Output != "" && cfg.Output != "table" {
-		saveCfg.Output = cfg.Output
-	}
-	if cfg.UpdateCheck != nil {
-		saveCfg.UpdateCheck = cfg.UpdateCheck
-	}
-
-	out, err := yaml.Marshal(saveCfg)
-	if err != nil {
-		return err
-	}
-
-	return writeAtomic(path, out, 0600)
+		if cfg.APIURL != "" && cfg.APIURL != DefaultAPIURL {
+			saved.APIURL = cfg.APIURL
+		}
+		if cfg.Output != "" && cfg.Output != "table" {
+			saved.Output = cfg.Output
+		}
+		if cfg.UpdateCheck != nil {
+			saved.UpdateCheck = cfg.UpdateCheck
+		}
+		return nil
+	})
 }
