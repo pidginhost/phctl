@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +50,8 @@ func runRoot(t *testing.T, args ...string) (string, error) {
 		rootCmd.SetArgs(nil)
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
+		rootCmd.SetIn(nil)
+		_ = config.SetContextFlag("", false)
 		for _, name := range []string{"context", "output", "force"} {
 			if flag := rootCmd.PersistentFlags().Lookup(name); flag != nil {
 				_ = flag.Value.Set(flag.DefValue)
@@ -80,6 +84,47 @@ func TestContextFlag(t *testing.T) {
 	out, err = runRoot(t, "auth", "status", "-o", "json")
 	if err != nil || !strings.Contains(out, "xxxx...xxxx") {
 		t.Errorf("without --context: %v, output %q", err, out)
+	}
+}
+
+// readerFunc runs when the prompt reads its answer.
+type readerFunc func(p []byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+// Another terminal may switch the active connection while a prompt waits. The
+// command must still act on the account the prompt named.
+func TestAccountIsFixedOnceTheCommandStarts(t *testing.T) {
+	var tokens []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tokens = append(tokens, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	content := severalConnections + "api_url: " + server.URL + "\n"
+	content = strings.ReplaceAll(content, "{auth_token", "{api_url: \""+server.URL+"\", auth_token")
+	isolateConfig(t, content)
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rootCmd.SetIn(readerFunc(func(p []byte) (int, error) {
+		switched := strings.Replace(content, "current_context: client-x", "current_context: client-y", 1)
+		if err := os.WriteFile(path, []byte(switched), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return copy(p, "y\n"), nil
+	}))
+	out, err := runRoot(t, "compute", "server", "delete", "123")
+	if err != nil {
+		t.Fatalf("%v, output %q", err, out)
+	}
+	if !strings.Contains(out, "[client-x: x@example.com] ") {
+		t.Errorf("prompt = %q, want client-x", out)
+	}
+	if len(tokens) != 1 || !strings.Contains(tokens[0], "xxxx-token-xxxx") {
+		t.Errorf("the server saw %v, want only the token of client-x", tokens)
 	}
 }
 

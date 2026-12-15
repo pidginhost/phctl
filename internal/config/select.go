@@ -42,6 +42,7 @@ var contextFlag string
 // given, which clears an earlier value. An empty name is refused: it usually
 // comes from an unset script variable, and must not select the active account.
 func SetContextFlag(name string, changed bool) error {
+	pinned = nil
 	contextFlag = ""
 	if !changed {
 		return nil
@@ -126,14 +127,47 @@ func (c *Config) resolve() (Source, Context, error) {
 	return src, conn, nil
 }
 
-// Current reports which connection the running command uses.
-func Current() (Source, error) {
+// selection is the outcome of choosing a connection, errors included.
+type selection struct {
+	cfg Config
+	src Source
+	err error
+}
+
+// pinned is the choice made when the command started, nil before Pin.
+var pinned *selection
+
+// Pin fixes the connection for the rest of the process. Without it, switching
+// connections in another terminal while a prompt waits for an answer would make
+// the command act on a different account than the one the prompt named.
+func Pin() {
+	pinned = nil
+	s := choose()
+	pinned = &s
+}
+
+func choose() selection {
+	if pinned != nil {
+		return *pinned
+	}
 	file, err := readFile()
 	if err != nil {
-		return Source{}, err
+		return selection{err: err}
 	}
-	src, _, err := file.resolve()
-	return src, err
+	src, conn, err := file.resolve()
+	if err != nil {
+		return selection{src: src, err: err}
+	}
+	cfg := file.global()
+	cfg.AuthToken = conn.AuthToken
+	cfg.APIURL = conn.APIURL
+	return selection{cfg: *cfg, src: src}
+}
+
+// Current reports which connection the running command uses.
+func Current() (Source, error) {
+	s := choose()
+	return s.src, s.err
 }
 
 func firstNonEmpty(values ...string) string {

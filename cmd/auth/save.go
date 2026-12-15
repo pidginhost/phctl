@@ -73,8 +73,8 @@ func saveLogin(cmd *cobra.Command, t config.LoginTarget, token string) error {
 		if conn.Active {
 			active = conn.Name
 		}
-		if conn.Name != t.Name && account != "" && strings.EqualFold(conn.Account, account) {
-			cmd.PrintErrf("Warning: this is the same account as %q (%s). If you meant another one, sign in to it in the browser and log in again.\n", conn.Name, account)
+		if conn.Name != t.Name && account != "" && strings.EqualFold(conn.Account, account) && config.SameServer(conn.APIURL, t.APIURL) {
+			cmd.PrintErrf("Warning: this is the same account as %q (%s). If you meant another one, sign in to it in the browser and run: phctl auth login --context %s -f\n", conn.Name, account, t.Name)
 		}
 	}
 	if madeActive {
@@ -86,13 +86,23 @@ func saveLogin(cmd *cobra.Command, t config.LoginTarget, token string) error {
 }
 
 // checkReplace refuses to overwrite a connection unless the new token is known
-// to belong to the same account, or the saved token no longer works anyway.
+// to belong to the same account on the same server, or the saved token no
+// longer works anyway.
 func checkReplace(ctx context.Context, t config.LoginTarget, token, account string, lookupErr error) error {
 	if token == t.Old.AuthToken {
 		return nil
 	}
+	if !config.SameServer(t.APIURL, t.Old.APIURL) {
+		return fmt.Errorf(`connection %q is saved for %s, but PIDGINHOST_API_URL sent this login to %s.
+To keep both, run: phctl auth login --context NAME
+To replace it, repeat the command with -f.
+The new token was not saved`, t.Name, t.Old.APIURL, t.APIURL)
+	}
 	oldAccount := t.Old.Account
 	if oldAccount == "" {
+		if t.Old.ServerUnknown {
+			return uncheckedReplace(t.Name, "the saved token", errors.New("PIDGINHOST_API_URL points to another server"))
+		}
 		var err error
 		oldAccount, err = identity.Lookup(ctx, t.Old.APIURL, t.Old.AuthToken)
 		if errors.Is(err, identity.ErrTokenRejected) {

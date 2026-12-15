@@ -173,3 +173,23 @@ func TestFillMissingGivesUpOnASilentServer(t *testing.T) {
 		t.Errorf("connections = %+v", conns)
 	}
 }
+
+// PIDGINHOST_API_URL is how a connection on another server is added. The token
+// of default must not follow it there, nor go to a server it may not be from.
+func TestFillMissingKeepsDefaultAwayFromTheEnvServer(t *testing.T) {
+	saved := newAPI(t, nil)
+	other := newAPI(t, nil)
+	writeConfig(t, "auth_token: default-token\napi_url: "+saved.URL+"\ncontexts:\n"+
+		"  staging: {auth_token: s-token, account: s@example.com, api_url: "+other.URL+"}\n")
+	t.Setenv("PIDGINHOST_API_URL", other.URL)
+	conns, err := FillMissing(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(conns) != 2 || conns[0].Account != "" {
+		t.Errorf("connections = %+v, want default without an account", conns)
+	}
+	if len(saved.seen)+len(other.seen) != 0 {
+		t.Errorf("tokens were sent: %v and %v", saved.seen, other.seen)
+	}
+}

@@ -39,6 +39,7 @@ var rootCmd = &cobra.Command{
 		if err := selectContext(cmd); err != nil {
 			return err
 		}
+		config.Pin()
 		return validateOutputFlag(cmd)
 	},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {

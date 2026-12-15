@@ -110,18 +110,11 @@ func (c *Config) global() *Config {
 // Load returns the settings of the running command, with the token and URL of
 // the connection it uses.
 func Load() (*Config, error) {
-	file, err := readFile()
-	if err != nil {
-		return nil, err
+	s := choose()
+	if s.err != nil {
+		return nil, s.err
 	}
-	_, conn, err := file.resolve()
-	if err != nil {
-		return nil, err
-	}
-	cfg := file.global()
-	cfg.AuthToken = conn.AuthToken
-	cfg.APIURL = conn.APIURL
-	return cfg, nil
+	return &s.cfg, nil
 }
 
 // Save merges the values the caller set into the config file. It never persists

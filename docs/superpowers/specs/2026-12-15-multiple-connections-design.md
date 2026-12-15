@@ -106,9 +106,14 @@ API URL:
 - Otherwise `PIDGINHOST_API_URL` if set, as today; then the connection's URL.
 - `PIDGINHOST_API_TOKEN` without `PIDGINHOST_API_URL` uses the top-level
   `api_url`, as today, never a context's URL.
+- Logging in again to a named context always uses that context's own URL.
 - A context being created uses `PIDGINHOST_API_URL`, then the top-level
   `api_url`, then the standard URL. It stores the result if it is not standard,
   so the token is later sent to the server that issued it.
+
+The connection is chosen once, when the command starts. Switching the active
+connection in another terminal does not affect a command that is waiting for an
+answer.
 
 ## Safety
 
@@ -122,11 +127,15 @@ also looks up `default`.
 - A 401 for the new token is an error and nothing is saved.
 - Any other failure while adding a connection saves it with a warning and no
   account. `context list` retries missing accounts and shows `-` if it cannot.
+- While `PIDGINHOST_API_URL` differs from the saved URL of `default`, its account
+  is not looked up: the token may be from either server.
 
 **Overwrite protection.** Replacing a saved token with one from a different
 account is refused unless `-f` is given. The error names both accounts and shows
 the command that saves the new login as a separate connection.
 
+- A login that `PIDGINHOST_API_URL` sends to another server than the saved one is
+  refused too, whatever the accounts are.
 - If the new token's account cannot be checked, the replacement is refused too.
 - If the old account is unknown and its token no longer works, the replacement
   goes ahead: there is nothing left to lose.

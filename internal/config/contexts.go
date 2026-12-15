@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -10,12 +11,15 @@ import (
 // Connection is one saved connection with its URL resolved.
 type Connection struct {
 	Name, AuthToken, Account string
-	// APIURL is a context's own URL. For default, PIDGINHOST_API_URL wins when
-	// set, as it always has.
+	// APIURL is the saved server, without PIDGINHOST_API_URL.
 	APIURL string
 	// Active marks what the next command uses without --context, ignoring
 	// PIDGINHOST_API_TOKEN.
 	Active bool
+	// ServerUnknown means that PIDGINHOST_API_URL points somewhere other than
+	// the saved URL of default. Its token may be from either server, so it must
+	// not be sent to any of them without the user asking.
+	ServerUnknown bool
 }
 
 // LoginTarget is the connection a login writes to.
@@ -43,19 +47,23 @@ func (c *Config) connections() []Connection {
 		if err != nil {
 			continue
 		}
-		envURL := ""
-		if name == DefaultContext {
-			envURL = os.Getenv("PIDGINHOST_API_URL")
-		}
+		url := firstNonEmpty(conn.APIURL, DefaultAPIURL)
+		envURL := os.Getenv("PIDGINHOST_API_URL")
 		conns = append(conns, Connection{
-			Name:      name,
-			AuthToken: conn.AuthToken,
-			Account:   conn.Account,
-			APIURL:    firstNonEmpty(envURL, conn.APIURL, DefaultAPIURL),
-			Active:    name == active,
+			Name:          name,
+			AuthToken:     conn.AuthToken,
+			Account:       conn.Account,
+			APIURL:        url,
+			Active:        name == active,
+			ServerUnknown: name == DefaultContext && envURL != "" && !SameServer(envURL, url),
 		})
 	}
 	return conns
+}
+
+// SameServer compares API URLs as the client uses them.
+func SameServer(a, b string) bool {
+	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
 }
 
 // ResolveLogin decides which connection a login writes to and which server it
@@ -91,8 +99,8 @@ func ResolveLogin() (LoginTarget, error) {
 	}
 	target.Several = len(conns) > 1
 	target.APIURL = target.Old.APIURL
-	if name == DefaultContext && contextFlag != "" {
-		target.APIURL = firstNonEmpty(file.APIURL, DefaultAPIURL)
+	if name == DefaultContext && contextFlag == "" {
+		target.APIURL = firstNonEmpty(os.Getenv("PIDGINHOST_API_URL"), target.APIURL)
 	}
 	return target, nil
 }
@@ -239,5 +247,6 @@ func edit(change func(*Config) error) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	pinned = nil
 	return writeAtomic(path, out, 0600)
 }

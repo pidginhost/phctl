@@ -23,9 +23,9 @@ func loadWith(t *testing.T, name string) *Config {
 
 func TestConnections(t *testing.T) {
 	stale := strings.Replace(severalConnections, "current_context: client-x", "current_context: nope", 1)
-	all := func(defaultURL string, active bool) []Connection {
+	all := func(active, serverUnknown bool) []Connection {
 		return []Connection{
-			{Name: "default", AuthToken: "default-token", APIURL: defaultURL},
+			{Name: "default", AuthToken: "default-token", APIURL: "https://default.test", ServerUnknown: serverUnknown},
 			{Name: "client-x", AuthToken: "x-token", Account: "x@example.com", APIURL: "https://x.test", Active: active},
 			{Name: "client-y", AuthToken: "y-token", APIURL: DefaultAPIURL},
 		}
@@ -34,9 +34,10 @@ func TestConnections(t *testing.T) {
 		name, content, envURL string
 		want                  []Connection
 	}{
-		{"several", severalConnections, "", all("https://default.test", true)},
-		{"env URL changes only default", severalConnections, "https://env.test", all("https://env.test", true)},
-		{"unknown active", stale, "", all("https://default.test", false)},
+		{"several", severalConnections, "", all(true, false)},
+		{"env URL makes the server of default uncertain", severalConnections, "https://env.test", all(true, true)},
+		{"env URL is the saved one", severalConnections, "https://default.test/", all(true, false)},
+		{"unknown active", stale, "", all(false, false)},
 		{"none", "", "", nil},
 	}
 	for _, tt := range tests {

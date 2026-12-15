@@ -75,6 +75,10 @@ phctl uses the first of these that is set:
 4. the connection chosen with `phctl context use`
 5. `default`
 
+Each extra connection remembers the server it was created on. `--context`
+ignores both `PIDGINHOST_API_TOKEN` and `PIDGINHOST_API_URL`, so if `default`
+is on another server, set `api_url` in the config file instead of the variable.
+
 Versions before v0.23.0 only know `default`. If one of them saves the config
 file, it drops the other connections.
 

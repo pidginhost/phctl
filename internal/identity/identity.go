@@ -62,7 +62,8 @@ func Lookup(ctx context.Context, apiURL, token string) (string, error) {
 
 // FillMissing returns the saved connections, looking up the accounts that are
 // not known yet. It stores what it finds only when several connections are
-// saved. A lookup that fails leaves the account empty and is not an error.
+// saved. A lookup that fails leaves the account empty and is not an error, and
+// a token whose server is uncertain is not sent anywhere.
 func FillMissing(ctx context.Context) ([]config.Connection, error) {
 	conns, err := config.Connections()
 	if err != nil {
@@ -74,7 +75,7 @@ func FillMissing(ctx context.Context) ([]config.Connection, error) {
 	found := make([]string, len(conns))
 	var wg sync.WaitGroup
 	for i, conn := range conns {
-		if conn.Account != "" {
+		if conn.Account != "" || conn.ServerUnknown {
 			continue
 		}
 		wg.Add(1)

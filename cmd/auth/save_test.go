@@ -120,7 +120,7 @@ func TestSaveLoginAddsAConnection(t *testing.T) {
 		{name: "new account", answer: "x@example.com", wantSaved: true, wantLabels: true},
 		{name: "rejected token", answer: "", wantErr: "rejected this token"},
 		{name: "API failure", answer: "500", wantWarning: "could not check", wantSaved: true},
-		{name: "browser was signed in to the first account", answer: "D@example.com", wantWarning: `same account as "default"`, wantSaved: true},
+		{name: "browser was signed in to the first account", answer: "D@example.com", wantWarning: "same account as \"default\" (D@example.com). If you meant another one, sign in to it in the browser and run: phctl auth login --context client-x -f\n", wantSaved: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -238,6 +238,89 @@ The new token was not saved. If you logged in from the browser, you can delete i
 				t.Errorf("the token was not replaced:\n%s", after)
 			}
 		})
+	}
+}
+
+// PIDGINHOST_API_URL with a forgotten --context must not replace default with a
+// token from another server, whatever that server says about the old token.
+func TestSaveLoginRefusesAnotherServerForDefault(t *testing.T) {
+	for name, answers := range map[string]map[string]string{
+		"old token unknown there": {"new-token": "d@example.com"},
+		"same email on both":      {"new-token": "d@example.com", "default-token": "d@example.com"},
+	} {
+		for _, account := range []string{"", "d@example.com"} {
+			for _, force := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, saved account %q, force %v", name, account, force), func(t *testing.T) {
+					saved, savedRequests := fakeAPI(t, map[string]string{"default-token": "d@example.com"})
+					other, _ := fakeAPI(t, answers)
+					path := setupConfig(t, "auth_token: default-token\napi_url: "+saved.URL+"\naccount: \""+account+"\"\ncontexts:\n"+
+						"  staging: {auth_token: s-token, account: s@example.com, api_url: "+other.URL+"}\n")
+					before := readFile(t, path)
+					t.Setenv("PIDGINHOST_API_URL", other.URL)
+					target, err := config.ResolveLogin()
+					if err != nil {
+						t.Fatal(err)
+					}
+					cmd, _, _ := commandFor(force)
+					err = saveLogin(cmd, target, "new-token")
+					if force {
+						if err != nil || !strings.Contains(readFile(t, path), "new-token") {
+							t.Errorf("-f did not replace the token: %v", err)
+						}
+						return
+					}
+					if err == nil || !strings.Contains(err.Error(), saved.URL) || !strings.Contains(err.Error(), other.URL) || !strings.Contains(err.Error(), "--context NAME") {
+						t.Errorf("error = %v, want both servers and --context NAME", err)
+					}
+					if readFile(t, path) != before {
+						t.Error("the config file changed")
+					}
+					if savedRequests.Load() != 0 {
+						t.Errorf("%d requests to the saved server, want none", savedRequests.Load())
+					}
+				})
+			}
+		}
+	}
+}
+
+// With --context default the login goes to the saved server, but the variable
+// still makes it uncertain where the old token is from, so a 401 proves nothing.
+func TestSaveLoginDoesNotTrustA401ForAnUncertainServer(t *testing.T) {
+	saved, _ := fakeAPI(t, map[string]string{"new-token": "d@example.com"})
+	path := setupConfig(t, "auth_token: default-token\napi_url: "+saved.URL+"\ncontexts:\n  x: {auth_token: x-token, account: x@example.com, api_url: "+saved.URL+"}\n")
+	before := readFile(t, path)
+	t.Setenv("PIDGINHOST_API_URL", "http://127.0.0.1:1")
+	selectContext(t, "default")
+	target, err := config.ResolveLogin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, _, _ := commandFor(false)
+	if err := saveLogin(cmd, target, "new-token"); err == nil || !strings.Contains(err.Error(), "could not check") {
+		t.Errorf("error = %v, want a refusal", err)
+	}
+	if readFile(t, path) != before {
+		t.Error("the config file changed")
+	}
+}
+
+func TestSameEmailOnAnotherServerIsNotADuplicate(t *testing.T) {
+	first, _ := fakeAPI(t, nil)
+	second, _ := fakeAPI(t, map[string]string{"new-token": "d@example.com"})
+	setupConfig(t, "auth_token: default-token\naccount: d@example.com\napi_url: "+first.URL+"\n")
+	t.Setenv("PIDGINHOST_API_URL", second.URL)
+	selectContext(t, "staging")
+	target, err := config.ResolveLogin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, _, stderr := commandFor(false)
+	if err := saveLogin(cmd, target, "new-token"); err != nil {
+		t.Fatal(err)
+	}
+	if stderr.Len() > 0 {
+		t.Errorf("stderr = %q, want no warning", stderr)
 	}
 }
 
