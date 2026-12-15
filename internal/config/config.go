@@ -20,6 +20,12 @@ type Config struct {
 	APIURL      string `yaml:"api_url"`
 	Output      string `yaml:"output"`
 	UpdateCheck *bool  `yaml:"update_check,omitempty"`
+
+	// Written only once a second connection is saved, so the file of someone
+	// with one account stays as it always was.
+	Account        string             `yaml:"account,omitempty"`
+	CurrentContext string             `yaml:"current_context,omitempty"`
+	Contexts       map[string]Context `yaml:"contexts,omitempty"`
 }
 
 func DefaultConfig() *Config {
@@ -60,47 +66,61 @@ func Path() (string, error) {
 	return filepath.Join(dir, "config.yaml"), nil
 }
 
-func Load() (*Config, error) {
-	cfg := DefaultConfig()
-
-	// Load file first
+// readFile returns the config file as saved, or an empty Config without one.
+func readFile() (*Config, error) {
+	file := &Config{}
 	path, err := Path()
 	if err != nil {
-		return cfg, nil
+		return file, nil
 	}
-
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			return nil, err
+		if os.IsNotExist(err) {
+			return file, nil
 		}
-	} else {
-		fileCfg := &Config{}
-		if err := yaml.Unmarshal(data, fileCfg); err != nil {
-			return nil, fmt.Errorf("parsing config: %w", err)
-		}
-		if fileCfg.AuthToken != "" {
-			cfg.AuthToken = fileCfg.AuthToken
-		}
-		if fileCfg.APIURL != "" {
-			cfg.APIURL = fileCfg.APIURL
-		}
-		if fileCfg.Output != "" {
-			cfg.Output = fileCfg.Output
-		}
-		if fileCfg.UpdateCheck != nil {
-			cfg.UpdateCheck = fileCfg.UpdateCheck
-		}
+		return nil, err
 	}
+	if err := yaml.Unmarshal(data, file); err != nil {
+		return nil, fmt.Errorf("parsing config: %w", err)
+	}
+	return file, nil
+}
 
-	// Environment variables override file values
-	if token := os.Getenv("PIDGINHOST_API_TOKEN"); token != "" {
-		cfg.AuthToken = token
+// LoadGlobal returns the settings that do not depend on a connection, so they
+// keep working when the selected connection does not exist.
+func LoadGlobal() (*Config, error) {
+	file, err := readFile()
+	if err != nil {
+		return nil, err
 	}
-	if url := os.Getenv("PIDGINHOST_API_URL"); url != "" {
-		cfg.APIURL = url
-	}
+	return file.global(), nil
+}
 
+func (c *Config) global() *Config {
+	cfg := DefaultConfig()
+	if c.Output != "" {
+		cfg.Output = c.Output
+	}
+	if c.UpdateCheck != nil {
+		cfg.UpdateCheck = c.UpdateCheck
+	}
+	return cfg
+}
+
+// Load returns the settings of the running command, with the token and URL of
+// the connection it uses.
+func Load() (*Config, error) {
+	file, err := readFile()
+	if err != nil {
+		return nil, err
+	}
+	_, conn, err := file.resolve()
+	if err != nil {
+		return nil, err
+	}
+	cfg := file.global()
+	cfg.AuthToken = conn.AuthToken
+	cfg.APIURL = conn.APIURL
 	return cfg, nil
 }
 
