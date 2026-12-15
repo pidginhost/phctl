@@ -40,7 +40,7 @@ func newAPI(t *testing.T, answers map[string]string) *api {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		fmt.Fprint(w, answer)
+		fmt.Fprintln(w, answer)
 	}))
 	t.Cleanup(a.Close)
 	return a
@@ -86,8 +86,8 @@ func TestLookupOtherFailures(t *testing.T) {
 	for name, handler := range map[string]http.HandlerFunc{
 		"500":         func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) },
 		"403":         func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) },
-		"not JSON":    func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") },
-		"no account":  func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"account_email":""}`) },
+		"not JSON":    func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "<html>") },
+		"no account":  func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, `{"account_email":""}`) },
 		"echoes auth": func(w http.ResponseWriter, r *http.Request) { http.Error(w, r.Header.Get("Authorization"), 500) },
 	} {
 		t.Run(name, func(t *testing.T) {

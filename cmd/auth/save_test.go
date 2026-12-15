@@ -190,7 +190,7 @@ func TestSaveLoginReplacesAConnection(t *testing.T) {
 	const differentAccount = `connection "client-x" belongs to x@example.com, but this login is for y@example.com.
 To keep both, run: phctl auth login --context NAME
 To replace it, repeat the command with -f.
-The new token was not saved. If you logged in from the browser, you can delete it from your account's API tokens page.`
+The new token was not saved. If you logged in from the browser, you can delete it from your account's API tokens page`
 
 	tests := []struct {
 		name         string
@@ -283,7 +283,7 @@ func TestBrowserLoginUsesTheConnectionServer(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(cliSessionPollResponse{Status: "approved", TokenKey: "new-token"})
 	})
 	mux.HandleFunc("/api/account/session/", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"account_email":"x@example.com"}`)
+		fmt.Fprintln(w, `{"account_email":"x@example.com"}`)
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()

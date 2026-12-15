@@ -111,7 +111,7 @@ func checkReplace(ctx context.Context, t config.LoginTarget, token, account stri
 	return fmt.Errorf(`connection %q belongs to %s, but this login is for %s.
 To keep both, run: phctl auth login --context NAME
 To replace it, repeat the command with -f.
-The new token was not saved. If you logged in from the browser, you can delete it from your account's API tokens page.`, t.Name, oldAccount, account)
+The new token was not saved. If you logged in from the browser, you can delete it from your account's API tokens page`, t.Name, oldAccount, account)
 }
 
 func uncheckedReplace(name, which string, err error) error {
