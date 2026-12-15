@@ -10,6 +10,7 @@ import (
 	"github.com/pidginhost/phctl/cmd/auth"
 	"github.com/pidginhost/phctl/cmd/billing"
 	"github.com/pidginhost/phctl/cmd/compute"
+	contextcmd "github.com/pidginhost/phctl/cmd/context"
 	"github.com/pidginhost/phctl/cmd/dedicated"
 	"github.com/pidginhost/phctl/cmd/domain"
 	"github.com/pidginhost/phctl/cmd/freedns"
@@ -74,6 +75,7 @@ func init() {
 	confirm.Label = config.PromptLabel
 
 	rootCmd.AddCommand(auth.Cmd)
+	rootCmd.AddCommand(contextcmd.Cmd)
 	rootCmd.AddCommand(compute.Cmd)
 	rootCmd.AddCommand(account.Cmd)
 	rootCmd.AddCommand(domain.Cmd)

@@ -177,6 +177,16 @@ func DeleteContext(name string) error {
 	})
 }
 
+// CheckDelete reports why a connection cannot be deleted, so that a command can
+// refuse before asking for confirmation.
+func CheckDelete(name string) error {
+	file, err := readFile()
+	if err != nil {
+		return err
+	}
+	return file.checkDelete(name)
+}
+
 func (c *Config) checkDelete(name string) error {
 	if err := c.requireSaved(name); err != nil {
 		return err
