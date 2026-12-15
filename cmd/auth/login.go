@@ -37,26 +37,30 @@ var loginCmd = &cobra.Command{
 
   Interactive (browser):  phctl auth login
   Direct token:           phctl auth login --token <token>
-  Environment variable:   PIDGINHOST_API_TOKEN=<token> phctl ...`,
+  Environment variable:   PIDGINHOST_API_TOKEN=<token> phctl ...
+
+To work with several accounts, give each extra one a name:
+
+  phctl auth login --context client-x`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if loginToken != "" {
-			return saveToken(cmd, loginToken)
+			target, err := config.ResolveLogin()
+			if err != nil {
+				return err
+			}
+			return saveToken(cmd, target, loginToken)
 		}
 		return browserLogin(cmd)
 	},
 }
 
-func saveToken(cmd *cobra.Command, token string) error {
+func saveToken(cmd *cobra.Command, target config.LoginTarget, token string) error {
 	token = strings.TrimSpace(token)
 	if token == "" {
 		return fmt.Errorf("token cannot be empty")
 	}
-	if err := config.Save(&config.Config{AuthToken: token}); err != nil {
-		return err
-	}
-	cmd.Println("Authentication configured successfully.")
-	return nil
+	return finishLogin(cmd, target, token, "Authentication configured successfully.")
 }
 
 type cliSessionCreateResponse struct {
@@ -75,12 +79,15 @@ func browserLogin(cmd *cobra.Command) error {
 		ctx = context.Background()
 	}
 
-	cfg, err := config.Load()
+	target, err := config.ResolveLogin()
 	if err != nil {
 		return err
 	}
+	if target.Several {
+		cmd.Printf("Logging in to connection %q.\n", target.Name)
+	}
 
-	apiURL := strings.TrimRight(cfg.APIURL, "/")
+	apiURL := strings.TrimRight(target.APIURL, "/")
 	client := newLoginClient()
 
 	// Create CLI session
@@ -186,7 +193,7 @@ func browserLogin(cmd *cobra.Command) error {
 			if poll.TokenKey == "" {
 				return fmt.Errorf("session approved but no token received")
 			}
-			if err := saveToken(cmd, poll.TokenKey); err != nil {
+			if err := saveToken(cmd, target, poll.TokenKey); err != nil {
 				return err
 			}
 			return nil

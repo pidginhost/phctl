@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.23.0
+
+### Added
+
+- phctl can keep several accounts. `auth login --context NAME` adds a connection, `context list`, `use` and `delete` manage them, and `--context NAME` or `PHCTL_CONTEXT` picks one. With one account nothing changes, including the config file.
+- With several connections saved, confirmation prompts and `auth status` show the account, and a login does not replace a connection with a different account unless you add `-f`.
+
 ## v0.22.0
 
 ### Added

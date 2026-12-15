@@ -10,6 +10,7 @@ import (
 	"github.com/pidginhost/phctl/cmd/auth"
 	"github.com/pidginhost/phctl/cmd/billing"
 	"github.com/pidginhost/phctl/cmd/compute"
+	contextcmd "github.com/pidginhost/phctl/cmd/context"
 	"github.com/pidginhost/phctl/cmd/dedicated"
 	"github.com/pidginhost/phctl/cmd/domain"
 	"github.com/pidginhost/phctl/cmd/freedns"
@@ -20,6 +21,7 @@ import (
 	"github.com/pidginhost/phctl/cmd/update"
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/config"
+	"github.com/pidginhost/phctl/internal/confirm"
 	"github.com/pidginhost/phctl/internal/output"
 	iupdate "github.com/pidginhost/phctl/internal/update"
 )
@@ -34,13 +36,17 @@ var rootCmd = &cobra.Command{
 		return cmd.Help()
 	},
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		if err := selectContext(cmd); err != nil {
+			return err
+		}
+		config.Pin()
 		return validateOutputFlag(cmd)
 	},
 	PersistentPostRun: func(cmd *cobra.Command, args []string) {
 		if os.Getenv("PHCTL_NO_UPDATE_CHECK") == "1" {
 			return
 		}
-		if cfg, err := config.Load(); err == nil && !cfg.UpdateCheckEnabled() {
+		if cfg, err := config.LoadGlobal(); err == nil && !cfg.UpdateCheckEnabled() {
 			return
 		}
 		_ = iupdate.StartBackgroundCheck(cmd.Root().Version)
@@ -66,8 +72,11 @@ func Execute() {
 func init() {
 	rootCmd.PersistentFlags().StringP("output", "o", defaultOutputFormat(), "Output format: table, json, yaml")
 	rootCmd.PersistentFlags().BoolP("force", "f", false, "Skip confirmation prompts")
+	rootCmd.PersistentFlags().String("context", "", "Use a saved connection for this command")
+	confirm.Label = config.PromptLabel
 
 	rootCmd.AddCommand(auth.Cmd)
+	rootCmd.AddCommand(contextcmd.Cmd)
 	rootCmd.AddCommand(compute.Cmd)
 	rootCmd.AddCommand(account.Cmd)
 	rootCmd.AddCommand(domain.Cmd)
@@ -85,10 +94,18 @@ func init() {
 }
 
 func defaultOutputFormat() string {
-	if cfg, err := config.Load(); err == nil && output.IsValidFormat(cfg.Output) {
+	if cfg, err := config.LoadGlobal(); err == nil && output.IsValidFormat(cfg.Output) {
 		return cfg.Output
 	}
 	return string(output.FormatTable)
+}
+
+func selectContext(cmd *cobra.Command) error {
+	flag := cmd.Flags().Lookup("context")
+	if flag == nil {
+		return config.SetContextFlag("", false)
+	}
+	return config.SetContextFlag(flag.Value.String(), flag.Changed)
 }
 
 func validateOutputFlag(cmd *cobra.Command) error {
