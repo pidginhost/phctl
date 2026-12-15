@@ -47,7 +47,7 @@ var Cmd = &cobra.Command{
 			return nil
 		}
 
-		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Update phctl from %s to %s?", version, rel.TagName)) {
+		if !cmdutil.Force(cmd) && !confirm.Local(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Update phctl from %s to %s?", version, rel.TagName)) {
 			cmd.Println("Update cancelled.")
 			return nil
 		}

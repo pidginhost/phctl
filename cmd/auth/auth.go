@@ -25,6 +25,10 @@ var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize authentication with an API token",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		target, err := config.ResolveLogin()
+		if err != nil {
+			return err
+		}
 		if _, err := fmt.Fprint(cmd.ErrOrStderr(), "Enter your PidginHost API token: "); err != nil {
 			return err
 		}
@@ -40,12 +44,7 @@ var initCmd = &cobra.Command{
 			return fmt.Errorf("token cannot be empty")
 		}
 
-		if err := config.Save(&config.Config{AuthToken: token}); err != nil {
-			return err
-		}
-
-		cmd.Println("Authentication configured successfully.")
-		return nil
+		return finishLogin(cmd, target, token, "Authentication configured successfully.")
 	},
 }
 
@@ -61,6 +60,10 @@ Token is read from stdin to avoid leaking it via the process argument list
   phctl auth set < token.txt`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		target, err := config.ResolveLogin()
+		if err != nil {
+			return err
+		}
 		reader := bufio.NewReader(cmd.InOrStdin())
 		line, err := reader.ReadString('\n')
 		if err != nil && err != io.EOF {
@@ -70,11 +73,7 @@ Token is read from stdin to avoid leaking it via the process argument list
 		if token == "" {
 			return fmt.Errorf("token cannot be empty (pipe it on stdin)")
 		}
-		if err := config.Save(&config.Config{AuthToken: token}); err != nil {
-			return err
-		}
-		cmd.Println("Token saved.")
-		return nil
+		return finishLogin(cmd, target, token, "Token saved.")
 	},
 }
 
@@ -85,6 +84,9 @@ type authStatus struct {
 	Authenticated bool   `json:"authenticated" yaml:"authenticated"`
 	Token         string `json:"token,omitempty" yaml:"token,omitempty"`
 	APIURL        string `json:"api_url,omitempty" yaml:"api_url,omitempty"`
+	// Set only when several connections are saved.
+	Context string `json:"context,omitempty" yaml:"context,omitempty"`
+	Account string `json:"account,omitempty" yaml:"account,omitempty"`
 }
 
 var statusCmd = &cobra.Command{
@@ -101,9 +103,25 @@ var statusCmd = &cobra.Command{
 				"Not authenticated. Run 'phctl auth init' to configure.\n")
 		}
 		masked := maskToken(cfg.AuthToken)
-		return output.Result(cmd.OutOrStdout(), format,
-			authStatus{Authenticated: true, Token: masked, APIURL: cfg.APIURL},
-			"Authenticated (token: %s)\nAPI URL: %s\n", masked, cfg.APIURL)
+		status := authStatus{Authenticated: true, Token: masked, APIURL: cfg.APIURL}
+		text := fmt.Sprintf("Authenticated (token: %s)\nAPI URL: %s\n", masked, cfg.APIURL)
+
+		src, err := config.Current()
+		if err != nil {
+			return err
+		}
+		if src.Several {
+			status.Context, status.Account = src.Context, src.Account
+			if src.Context == "" {
+				text += "Context: none (PIDGINHOST_API_TOKEN is set)\n"
+			} else {
+				text += fmt.Sprintf("Context: %s\n", src.Context)
+			}
+			if src.Account != "" {
+				text += fmt.Sprintf("Account: %s\n", src.Account)
+			}
+		}
+		return output.Result(cmd.OutOrStdout(), format, status, "%s", text)
 	},
 }
 

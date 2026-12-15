@@ -43,11 +43,44 @@ Other auth commands:
 
 ```bash
 phctl auth init       # interactive token prompt
-phctl auth set <tok>  # save token directly
+echo "$TOKEN" | phctl auth set   # read the token from stdin
 phctl auth status     # show current auth
 ```
 
 Config is stored at `~/.config/phctl/config.yaml`. Environment variables take precedence.
+
+### Several accounts
+
+With one account you can skip this section. If you work with several, give each
+extra one a name when you log in:
+
+```bash
+phctl auth login --context client-x            # add a connection, or renew its token
+phctl context list                             # names, accounts and the active one
+phctl context use client-x                     # make it the active one
+phctl context delete client-x                  # remove it from this machine
+phctl compute server list --context default    # use a connection for one command
+```
+
+Your first login is called `default`. A new connection does not become active
+until you run `context use`, and a login never replaces a connection with one
+for a different account unless you add `-f`. Confirmation prompts show the
+account they apply to.
+
+phctl uses the first of these that is set:
+
+1. `--context NAME`
+2. `PIDGINHOST_API_TOKEN`
+3. `PHCTL_CONTEXT`
+4. the connection chosen with `phctl context use`
+5. `default`
+
+Each extra connection remembers the server it was created on. `--context`
+ignores both `PIDGINHOST_API_TOKEN` and `PIDGINHOST_API_URL`, so if `default`
+is on another server, set `api_url` in the config file instead of the variable.
+
+Versions before v0.23.0 only know `default`. If one of them saves the config
+file, it drops the other connections.
 
 ## Usage
 
@@ -61,6 +94,7 @@ phctl <resource> <command> [flags]
 |------|-------------|
 | `-o, --output` | Output format: `table` (default), `json`, `yaml` |
 | `-f, --force` | Skip confirmation prompts |
+| `--context` | Use a saved connection for this command |
 
 `-o json` / `-o yaml` applies to every command that reports a resource — reads
 (`list`, `get`) and writes alike, so `compute server create -o json` emits the
@@ -74,6 +108,7 @@ narration stay human-readable; progress goes to stderr, so stdout under
 | Command | Alias | Description |
 |---------|-------|-------------|
 | `phctl auth` | | Authentication |
+| `phctl context` | | Saved connections, for several accounts |
 | `phctl account` | | Profile, SSH keys, companies, API tokens, email history |
 | `phctl compute` | `c` | Servers, volumes, firewalls, IPs, networks, gateways, snapshots |
 | `phctl domain` | `dns` | Domains, TLDs, registrants, nameservers, transfers |
