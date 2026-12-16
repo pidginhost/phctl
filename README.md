@@ -118,6 +118,7 @@ narration stay human-readable; progress goes to stderr, so stdout under
 | `phctl dedicated` | `ded` | Dedicated servers |
 | `phctl freedns` | `fdns` | FreeDNS domains and records |
 | `phctl hosting` | `host` | Web hosting services |
+| `phctl static` | | [Publish a static site, inspect releases and roll back](docs/static-hosting.md) |
 | `phctl support` | | Support tickets and departments |
 | `phctl update` | | Self-update to latest version |
 
