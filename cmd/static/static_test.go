@@ -292,8 +292,9 @@ func TestUploadSliceLifetime(t *testing.T) {
 		return response(fmt.Sprintf(`{"data":{"received_bytes":%d}}`, n))
 	})
 	c := target{direct: true, base: "https://panel.example" + upload, http: &http.Client{Transport: transport}}
-	if _, err := c.transfer(t.Context(), a, id, 3); err == nil || !strings.Contains(err.Error(), "unexpected deployment state active") {
-		t.Fatalf("expected rejection of premature active state, got %v", err)
+	// Finish wakes the runner before it reads the state, so it may answer active.
+	if got, err := c.transfer(t.Context(), a, id, 3); err != nil || got.State != "active" {
+		t.Fatalf("finish answered active, got %v, %v", got, err)
 	}
 }
 

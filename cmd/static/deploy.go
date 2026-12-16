@@ -126,30 +126,24 @@ func (c target) transfer(ctx context.Context, a *archive, id string, slice int64
 	if _, err := c.request(ctx, http.MethodPost, c.base+"/finish", map[string]string{"sha256": a.sum}, "", &result); err != nil {
 		return state{}, fmt.Errorf("finish: %w", err)
 	}
-	if err := result.validate(id); err != nil {
-		return state{}, err
-	}
-	if result.State != "applying" {
-		return state{}, c.publishFailure(result)
-	}
+	// Finish wakes the runner before it answers, so it may already be active.
 	for {
+		if err := result.validate(id); err != nil {
+			return state{}, err
+		}
+		switch result.State {
+		case "active":
+			return result, nil
+		case "applying":
+		default:
+			return state{}, c.publishFailure(result)
+		}
 		if err := c.wait(ctx); err != nil {
 			return state{}, err
 		}
-		var progress state
-		if _, err := c.request(ctx, http.MethodGet, c.base, nil, "", &progress); err != nil {
+		result = state{}
+		if _, err := c.request(ctx, http.MethodGet, c.base, nil, "", &result); err != nil {
 			return state{}, fmt.Errorf("check progress: %w", err)
-		}
-		if err := progress.validate(id); err != nil {
-			return state{}, err
-		}
-		switch progress.State {
-		case "active":
-			return progress, nil
-		case "applying":
-			continue
-		default:
-			return state{}, c.publishFailure(progress)
 		}
 	}
 }
