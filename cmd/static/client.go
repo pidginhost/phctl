@@ -1,0 +1,234 @@
+package static
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/pidginhost/phctl/internal/config"
+)
+
+const uuidPattern = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
+
+var (
+	deployPath = regexp.MustCompile("^/api/account/domains/(?i:" + uuidPattern + ")/static-site/deploys$")
+	// Canonical form only: IDs are compared with the server's own.
+	validID   = regexp.MustCompile("^" + uuidPattern + "$")
+	validCode = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
+	label     = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+)
+
+// Upload targets carry only the ticket, even when another origin issued it.
+type target struct {
+	http       *http.Client
+	base, auth string
+	direct     bool
+	interval   time.Duration
+}
+
+type options struct {
+	caFile            string
+	deployURL, domain string
+	service           int64
+	timeout           time.Duration
+}
+
+func endpoint(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawPath != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
+		return nil, errors.New("expected an HTTPS endpoint without credentials, query or fragment")
+	}
+	return u, nil
+}
+
+func (o *options) connect(client *http.Client, interval time.Duration, command string) (target, error) {
+	var c target
+	if o.timeout <= 0 {
+		return c, errors.New("--timeout must be positive")
+	}
+	safe := *client
+	if o.caFile != "" {
+		data, err := os.ReadFile(o.caFile)
+		if err != nil {
+			return c, err
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(data) {
+			return c, errors.New("no certificates in --ca-file")
+		}
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		safe.Transport = transport
+	}
+	safe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.http = &safe
+	c.interval = interval
+	if o.deployURL != "" {
+		if command == "sites" || command == "services" || o.service != 0 || o.domain != "" {
+			return c, errors.New("use either --deploy-url or --service and --site")
+		}
+		u, err := endpoint(o.deployURL)
+		if err != nil || !deployPath.MatchString(u.Path) {
+			return c, errors.New("expected the HTTPS deploy URL from the site's CI token page")
+		}
+		token := os.Getenv("SITE_TOKEN")
+		if token == "" {
+			return c, errors.New("set SITE_TOKEN to the scoped panel token")
+		}
+		c.base = strings.TrimSuffix(o.deployURL, "/deploys")
+		c.auth = "Bearer " + token
+		c.direct = true
+		return c, nil
+	}
+	if command != "services" && o.service <= 0 {
+		return c, errors.New("supply --service ID and --site DOMAIN or --deploy-url URL")
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return c, err
+	}
+	if cfg.AuthToken == "" {
+		return c, errors.New("sign in with phctl auth login first")
+	}
+	if _, err = endpoint(cfg.APIURL); err != nil {
+		return c, err
+	}
+	c.base = strings.TrimRight(cfg.APIURL, "/") + "/api/hosting/hosting/"
+	c.auth = "Token " + cfg.AuthToken
+	if command == "services" {
+		if o.service != 0 || o.domain != "" {
+			return c, errors.New("omit --service and --site when listing services")
+		}
+		return c, nil
+	}
+	c.base += fmt.Sprintf("%d/sites", o.service)
+	if command == "sites" {
+		if o.domain != "" {
+			return c, errors.New("omit --site when listing sites")
+		}
+		return c, nil
+	}
+	domain := strings.ToLower(o.domain)
+	parts := strings.Split(domain, ".")
+	if len(parts) < 2 || len(domain) > 253 {
+		return c, errors.New("set --site to a domain")
+	}
+	for _, p := range parts {
+		if !label.MatchString(p) {
+			return c, errors.New("invalid domain, use ASCII or punycode")
+		}
+	}
+	c.base += "/" + domain
+	return c, nil
+}
+
+func (c target) path(suffix string) string {
+	if c.direct {
+		return c.base + suffix
+	}
+	return c.base + suffix + "/"
+}
+
+func (c target) diagnostic(code string, line int) string {
+	if !validCode.MatchString(code) || strings.Contains(c.auth, code) {
+		return ""
+	}
+	if line > 0 {
+		return fmt.Sprintf("%s, line %d", code, line)
+	}
+	return code
+}
+
+// Never include a response body or redirect location in diagnostics. An
+// opening response contains a bearer secret even if the JSON is invalid.
+func (c target) request(ctx context.Context, method, path string, body any, span string, dst any) (int, error) {
+	var reader io.Reader
+	if chunk, ok := body.([]byte); ok {
+		reader = bytes.NewReader(chunk)
+	} else if body != nil {
+		buf, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		reader = bytes.NewReader(buf)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, path, reader)
+	if err != nil {
+		return 0, errors.New("invalid endpoint")
+	}
+	req.Header.Set("Authorization", c.auth)
+	req.Header.Set("Accept", "application/json")
+	if span != "" {
+		req.Header.Set("Content-Range", span)
+		req.Header.Set("Content-Type", "application/octet-stream")
+	} else if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		return 0, errors.New("static hosting request failed, check connectivity and TLS trust")
+	}
+	defer resp.Body.Close()
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
+	if err != nil && ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
+	if err != nil || len(buf) > 2<<20 {
+		return 0, errors.New("invalid static hosting response")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var failure struct {
+			Code, Error string
+			Line        int
+		}
+		if json.Unmarshal(buf, &failure) == nil {
+			if c.direct {
+				failure.Code, failure.Line = failure.Error, 0
+			}
+			if detail := c.diagnostic(failure.Code, failure.Line); detail != "" {
+				return 0, fmt.Errorf("HTTP %d (%s)", resp.StatusCode, detail)
+			}
+		}
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if dst == nil {
+		if resp.StatusCode != 204 {
+			return 0, errors.New("expected HTTP 204")
+		}
+		return resp.StatusCode, nil
+	}
+	if c.direct {
+		var envelope struct{ Data json.RawMessage }
+		if err = json.Unmarshal(buf, &envelope); err != nil {
+			return 0, errors.New("invalid panel response")
+		}
+		buf = envelope.Data
+	}
+	if bytes.Equal(bytes.TrimSpace(buf), []byte("null")) || json.Unmarshal(buf, dst) != nil {
+		return 0, errors.New("missing or malformed static hosting response")
+	}
+	return resp.StatusCode, nil
+}
+
+func (c target) wait(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(c.interval):
+		return nil
+	}
+}

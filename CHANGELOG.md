@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Publish static sites, check deployment status and restore earlier releases with a site token or hosting account. Use `--force` for unattended publishing.
+
 ## v0.23.0
 
 ### Added
