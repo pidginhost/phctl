@@ -3,7 +3,7 @@ module github.com/pidginhost/phctl
 go 1.26.10
 
 require (
-	github.com/pidginhost/sdk-go v0.18.0
+	github.com/pidginhost/sdk-go v0.19.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	golang.org/x/term v0.48.0
