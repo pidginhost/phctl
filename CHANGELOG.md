@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Publish a directory or archive with `phctl static deploy`, check deployment status, list releases and make a retained version live. Use a single-site token or a supported static hosting account.
+
 ## v0.23.0
 
 ### Added

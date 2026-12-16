@@ -1,0 +1,183 @@
+package static
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	"github.com/pidginhost/phctl/internal/cmdutil"
+	"github.com/pidginhost/phctl/internal/confirm"
+	"github.com/pidginhost/phctl/internal/output"
+	"github.com/spf13/cobra"
+)
+
+type site struct {
+	Domain string `json:"domain" yaml:"domain"`
+	State  string `json:"state" yaml:"state"`
+	Live   string `json:"live_release" yaml:"live_release"`
+}
+
+type release struct {
+	ID         string `json:"id" yaml:"id"`
+	Created    string `json:"created_at" yaml:"created_at"`
+	Note       string `json:"note" yaml:"note"`
+	Live       bool   `json:"live" yaml:"live"`
+	Activation *struct {
+		State string `json:"state" yaml:"state"`
+	} `json:"activation,omitempty" yaml:"activation,omitempty"`
+}
+
+func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
+	var list struct{ Results []site }
+	if err := c.request(ctx, http.MethodGet, c.path(""), nil, "", &list); err != nil {
+		return err
+	}
+	if list.Results == nil {
+		return errors.New("missing site list")
+	}
+	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), list.Results, func(w io.Writer) {
+		tw := output.NewTabWriter(w)
+		output.PrintRow(tw, "DOMAIN", "STATE", "LIVE RELEASE")
+		for _, s := range list.Results {
+			output.PrintRow(tw, s.Domain, s.State, s.Live)
+		}
+		tw.Flush()
+	})
+}
+
+func status(ctx context.Context, c target, cmd *cobra.Command, args []string) error {
+	if !validID.MatchString(args[0]) {
+		return errors.New("invalid deployment ID")
+	}
+	var st state
+	if err := c.request(ctx, http.MethodGet, c.path("/deploys/"+args[0]), nil, "", &st); err != nil {
+		return err
+	}
+	if st.ID != args[0] || st.State == "" {
+		return errors.New("missing deployment status")
+	}
+	return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), st, "%s  %s\n", st.ID, st.State)
+}
+
+func (c target) versions(ctx context.Context) ([]release, error) {
+	var list struct{ Results []release }
+	var dst any = &list
+	if c.direct {
+		dst = &list.Results
+	}
+	if err := c.request(ctx, http.MethodGet, c.path("/releases"), nil, "", dst); err != nil {
+		return nil, err
+	}
+	if list.Results == nil {
+		return nil, errors.New("missing release list")
+	}
+	for _, r := range list.Results {
+		if !validID.MatchString(r.ID) {
+			return nil, errors.New("missing release ID")
+		}
+	}
+	return list.Results, nil
+}
+
+func releases(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
+	rows, err := c.versions(ctx)
+	if err != nil {
+		return err
+	}
+	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
+		tw := output.NewTabWriter(w)
+		output.PrintRow(tw, "RELEASE", "LIVE", "CREATED", "NOTE")
+		for _, r := range rows {
+			output.PrintRow(tw, r.ID, r.Live, r.Created, fmt.Sprintf("%q", r.Note))
+		}
+		tw.Flush()
+	})
+}
+
+func activate(ctx context.Context, c target, cmd *cobra.Command, args []string) error {
+	id := args[0]
+	if !validID.MatchString(id) {
+		return errors.New("invalid release ID")
+	}
+	if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Make release %s live at %s?", id, c.base)) {
+		return nil
+	}
+	var res release
+	var dst any
+	if c.direct {
+		dst = &res
+	}
+	if err := c.request(ctx, http.MethodPost, c.path("/releases/"+id+"/activate"), nil, "", dst); err != nil {
+		return err
+	}
+	if c.direct && res.ID != id {
+		return errors.New("unexpected activation response")
+	}
+	for {
+		rows, err := c.versions(ctx)
+		if err != nil {
+			return err
+		}
+		pending := false
+		for _, row := range rows {
+			if row.ID != id {
+				continue
+			}
+			if row.Live {
+				return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), row, "Active release %s\n", row.ID)
+			}
+			pending = row.Activation != nil && row.Activation.State == "running"
+		}
+		if !pending {
+			return errors.New("requested release is not live")
+		}
+		if err := c.wait(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+type service struct {
+	ID       int64  `json:"id" yaml:"id"`
+	Type     string `json:"type" yaml:"type"`
+	Hostname string `json:"hostname" yaml:"hostname"`
+	Status   string `json:"status" yaml:"status"`
+}
+
+func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
+	rows, err := cmdutil.FetchAll(func(page int32) ([]service, bool, error) {
+		var list struct {
+			Results []service
+			Next    *string
+		}
+		path := fmt.Sprintf("%s?type=static&page=%d", c.base, page)
+		if err := c.request(ctx, http.MethodGet, path, nil, "", &list); err != nil {
+			return nil, false, err
+		}
+		if list.Results == nil {
+			return nil, false, errors.New("missing service list")
+		}
+		for _, row := range list.Results {
+			if row.ID <= 0 || row.Type != "static" {
+				return nil, false, errors.New("server does not support static service discovery")
+			}
+		}
+		return list.Results, list.Next != nil, nil
+	})
+	if err != nil {
+		return err
+	}
+	if rows == nil {
+		rows = []service{}
+	}
+	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
+		tw := output.NewTabWriter(w)
+		output.PrintRow(tw, "ID", "HOSTNAME", "STATUS")
+		for _, row := range rows {
+			output.PrintRow(tw, row.ID, row.Hostname, row.Status)
+		}
+		tw.Flush()
+	})
+}
