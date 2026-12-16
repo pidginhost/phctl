@@ -4,7 +4,7 @@
 
 ### Added
 
-- Publish a directory or archive with `phctl static deploy`, check deployment status, list releases and make a retained version live. Use a single-site token or a supported static hosting account.
+- Publish static sites, check deployment status and restore earlier releases with a site token or hosting account. Use `--force` for unattended publishing.
 
 ## v0.23.0
 

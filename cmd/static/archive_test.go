@@ -1,6 +1,7 @@
 package static
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -56,5 +57,63 @@ func TestArchiveFile(t *testing.T) {
 	}
 	if _, err = os.Stat(path); err != nil {
 		t.Error("input archive was removed")
+	}
+}
+
+func TestDirectoryLinkWithSeparator(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "dist")
+	if err := os.Symlink(siteDir(t), link); err != nil {
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"/", "/."} {
+		if a, err := prepare(t.Context(), link+suffix); err == nil {
+			a.close()
+			t.Errorf("accepted link with suffix %q", suffix)
+		}
+	}
+}
+
+func TestCancelledArchive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "site.zip")
+	if err := os.WriteFile(path, []byte("build"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	a, err := prepare(ctx, path)
+	if a != nil {
+		a.close()
+	}
+	if err != context.Canceled {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+}
+
+func TestArchiveLimitDuringWrite(t *testing.T) {
+	var buf bytes.Buffer
+	dst := archiveWriter{dst: &buf, remaining: 4}
+	if _, err := dst.Write([]byte("abcd")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Write([]byte("x")); err == nil || buf.String() != "abcd" {
+		t.Fatal("wrote past the compressed size limit")
+	}
+}
+
+func TestCheckInputChange(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	before, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.WriteString("updated"); err != nil {
+		t.Fatal(err)
+	}
+	if checkInput(f, before) == nil {
+		t.Fatal("accepted a changed file")
 	}
 }

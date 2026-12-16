@@ -33,6 +33,22 @@ type state struct {
 	} `json:"error,omitempty" yaml:"error,omitempty"`
 }
 
+func (s state) validate(id string) error {
+	if s.ID != id {
+		return errors.New("mismatched deployment ID")
+	}
+	switch s.State {
+	case "active":
+		if s.Error != nil {
+			return errors.New("inconsistent status")
+		}
+	case "pending", "uploading", "applying", "failed", "expired", "kept", "removed":
+	default:
+		return errors.New("unknown deployment state")
+	}
+	return nil
+}
+
 func (c target) open(ctx context.Context, a *archive, note string) (target, string, int64, error) {
 	var zero target
 	if utf8.RuneCountInString(note) > 200 {
@@ -44,7 +60,7 @@ func (c target) open(ctx context.Context, a *archive, note string) (target, stri
 		data["sha256"] = a.sum
 	}
 	var t ticket
-	if err := c.request(ctx, http.MethodPost, c.path("/deploys"), data, "", &t); err != nil {
+	if _, err := c.request(ctx, http.MethodPost, c.path("/deploys"), data, "", &t); err != nil {
 		return zero, "", 0, fmt.Errorf("open deploy: %w", err)
 	}
 	if !validID.MatchString(t.ID) || t.Token == "" {
@@ -87,10 +103,10 @@ func (c target) publish(ctx context.Context, a *archive, note string) (state, er
 }
 
 func (c target) transfer(ctx context.Context, a *archive, id string, slice int64) (state, error) {
-	data := make([]byte, min(slice, a.size))
 	for offset := int64(0); offset < a.size; {
 		end := min(offset+slice, a.size)
-		chunk := data[:end-offset]
+		// The transport can still own the previous body after Do returns.
+		chunk := make([]byte, end-offset)
 		if _, err := io.ReadFull(io.NewSectionReader(a.file, offset, end-offset), chunk); err != nil {
 			return state{}, err
 		}
@@ -98,7 +114,7 @@ func (c target) transfer(ctx context.Context, a *archive, id string, slice int64
 		var ack struct {
 			Received int64 `json:"received_bytes"`
 		}
-		if err := c.request(ctx, http.MethodPut, c.base+"/archive", chunk, span, &ack); err != nil {
+		if _, err := c.request(ctx, http.MethodPut, c.base+"/archive", chunk, span, &ack); err != nil {
 			return state{}, fmt.Errorf("upload at byte %d: %w", offset, err)
 		}
 		if ack.Received != end {
@@ -107,35 +123,42 @@ func (c target) transfer(ctx context.Context, a *archive, id string, slice int64
 		offset = end
 	}
 	var result state
-	if err := c.request(ctx, http.MethodPost, c.base+"/finish", map[string]string{"sha256": a.sum}, "", &result); err != nil {
+	if _, err := c.request(ctx, http.MethodPost, c.base+"/finish", map[string]string{"sha256": a.sum}, "", &result); err != nil {
 		return state{}, fmt.Errorf("finish: %w", err)
 	}
+	if err := result.validate(id); err != nil {
+		return state{}, err
+	}
+	if result.State != "applying" {
+		return state{}, c.publishFailure(result)
+	}
 	for {
-		if result.ID != id {
-			return state{}, errors.New("mismatched deployment ID")
+		if err := c.wait(ctx); err != nil {
+			return state{}, err
 		}
-		switch result.State {
+		var progress state
+		if _, err := c.request(ctx, http.MethodGet, c.base, nil, "", &progress); err != nil {
+			return state{}, fmt.Errorf("check progress: %w", err)
+		}
+		if err := progress.validate(id); err != nil {
+			return state{}, err
+		}
+		switch progress.State {
 		case "active":
-			if result.Error != nil {
-				return state{}, errors.New("inconsistent status")
-			}
-			return result, nil
+			return progress, nil
 		case "applying":
-			if err := c.wait(ctx); err != nil {
-				return state{}, err
-			}
-			result = state{}
-			if err := c.request(ctx, http.MethodGet, c.base, nil, "", &result); err != nil {
-				return state{}, fmt.Errorf("check progress: %w", err)
-			}
+			continue
 		default:
-			if result.Error != nil && validCode.MatchString(result.Error.Code) {
-				if result.Error.Line > 0 {
-					return state{}, fmt.Errorf("publish failed (%s, line %d)", result.Error.Code, result.Error.Line)
-				}
-				return state{}, fmt.Errorf("publish failed (%s)", result.Error.Code)
-			}
-			return state{}, errors.New("version did not become active")
+			return state{}, c.publishFailure(progress)
 		}
 	}
+}
+
+func (c target) publishFailure(s state) error {
+	if s.Error != nil {
+		if detail := c.diagnostic(s.Error.Code, s.Error.Line); detail != "" {
+			return fmt.Errorf("publish failed (%s)", detail)
+		}
+	}
+	return fmt.Errorf("unexpected deployment state %s", s.State)
 }

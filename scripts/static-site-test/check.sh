@@ -2,10 +2,10 @@
 set -euo pipefail
 export PHCTL_NO_UPDATE_CHECK=1
 site() {
-    /fixture/phctl static --deploy-url "$DEPLOY_URL" --ca-file /tmp/test-ca.pem -o json --timeout 40s "$@"
+    /fixture/phctl static --deploy-url "$DEPLOY_URL" --ca-file /tmp/test-ca.pem -o json --timeout 40s --force "$@"
 }
 check() {
-    for attempt in {1..30}; do
+    for _ in {1..30}; do
         if [[ "$(curl -fsS -H 'Host: demo.example.test' "http://127.0.0.1/$1")" == "$2" ]]; then
             echo "nginx /$1 returned $2"
             return
@@ -35,7 +35,7 @@ second="$(jq -er 'select(.state=="active") | .id' second.json)"
 [[ "$first" != "$second" ]]
 check '' second
 site releases | jq -e --arg v "$second" 'length==2 and any(.[]; .live and .id==$v)'
-site activate "$first" --force | jq -e --arg v "$first" '.live and .id==$v'
+site activate "$first" | jq -e --arg v "$first" '.live and .id==$v'
 check '' first
 check deep/link first
 printf 'spa = [\n' > dist/pidgin.toml

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pidginhost/phctl/internal/cmdutil"
+	"github.com/pidginhost/phctl/internal/confirm"
 	"github.com/pidginhost/phctl/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -39,6 +40,9 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 		return sub
 	}
 	deploy := add("deploy <directory|archive>", "Publish built files and wait for the version to go live", 1, func(ctx context.Context, c target, sub *cobra.Command, args []string) error {
+		if !c.confirm(sub, fmt.Sprintf("Replace the live site at %s? Older versions may be pruned.", c.base)) {
+			return nil
+		}
 		a, err := prepare(ctx, args[0])
 		if err != nil {
 			return err
@@ -60,4 +64,15 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	add("releases", "List published versions", 0, releases)
 	add("activate <release-id>", "Make a retained version live", 1, activate)
 	return cmd
+}
+
+func (c target) confirm(cmd *cobra.Command, message string) bool {
+	if cmdutil.Force(cmd) {
+		return true
+	}
+	if c.direct {
+		// The panel token is independent of the selected account.
+		return confirm.Local(cmd.InOrStdin(), cmd.ErrOrStderr(), message)
+	}
+	return confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), message)
 }

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/pidginhost/phctl/internal/cmdutil"
-	"github.com/pidginhost/phctl/internal/confirm"
 	"github.com/pidginhost/phctl/internal/output"
 	"github.com/spf13/cobra"
 )
@@ -32,11 +31,16 @@ type release struct {
 
 func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
 	var list struct{ Results []site }
-	if err := c.request(ctx, http.MethodGet, c.path(""), nil, "", &list); err != nil {
+	if _, err := c.request(ctx, http.MethodGet, c.path(""), nil, "", &list); err != nil {
 		return err
 	}
 	if list.Results == nil {
 		return errors.New("missing site list")
+	}
+	for _, row := range list.Results {
+		if row.Domain == "" || row.State == "" || (row.Live != "" && !validID.MatchString(row.Live)) {
+			return errors.New("invalid site record")
+		}
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), list.Results, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
@@ -54,11 +58,14 @@ func status(ctx context.Context, c target, cmd *cobra.Command, args []string) er
 		return errors.New("invalid deployment ID")
 	}
 	var st state
-	if err := c.request(ctx, http.MethodGet, c.path("/deploys/"+id), nil, "", &st); err != nil {
+	if _, err := c.request(ctx, http.MethodGet, c.path("/deploys/"+id), nil, "", &st); err != nil {
 		return err
 	}
-	if st.ID != id || st.State == "" {
-		return errors.New("missing deployment status")
+	if err := st.validate(id); err != nil {
+		return err
+	}
+	if st.Error != nil && c.diagnostic(st.Error.Code, st.Error.Line) == "" {
+		st.Error = nil
 	}
 	return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), st, "%s  %s\n", st.ID, st.State)
 }
@@ -69,7 +76,7 @@ func (c target) versions(ctx context.Context) ([]release, error) {
 	if c.direct {
 		dst = &list.Results
 	}
-	if err := c.request(ctx, http.MethodGet, c.path("/releases"), nil, "", dst); err != nil {
+	if _, err := c.request(ctx, http.MethodGet, c.path("/releases"), nil, "", dst); err != nil {
 		return nil, err
 	}
 	if list.Results == nil {
@@ -103,42 +110,61 @@ func activate(ctx context.Context, c target, cmd *cobra.Command, args []string) 
 	if !validID.MatchString(id) {
 		return errors.New("invalid release ID")
 	}
-	if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Make release %s live at %s?", id, c.base)) {
+	if !c.confirm(cmd, fmt.Sprintf("Make release %s live at %s?", id, c.base)) {
 		return nil
+	}
+	report := func(row release) error {
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), row, "Active release %s\n", row.ID)
 	}
 	var res release
 	var dst any
 	if c.direct {
 		dst = &res
 	}
-	if err := c.request(ctx, http.MethodPost, c.path("/releases/"+id+"/activate"), nil, "", dst); err != nil {
+	code, err := c.request(ctx, http.MethodPost, c.path("/releases/"+id+"/activate"), nil, "", dst)
+	if err != nil {
 		return err
 	}
-	if c.direct && res.ID != id {
-		return errors.New("unexpected activation response")
+	if c.direct {
+		if res.ID != id {
+			return errors.New("unexpected activation response")
+		}
+		if code == http.StatusOK && res.Live {
+			return report(res)
+		}
+		if code != http.StatusAccepted || !res.running() {
+			return errors.New("panel did not confirm activation")
+		}
 	}
 	for {
 		rows, err := c.versions(ctx)
 		if err != nil {
 			return err
 		}
-		pending := false
+		var pending, otherLive bool
 		for _, row := range rows {
 			if row.ID != id {
+				otherLive = otherLive || row.Live
 				continue
 			}
 			if row.Live {
-				return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), row, "Active release %s\n", row.ID)
+				return report(row)
 			}
-			pending = row.Activation != nil && row.Activation.State == "running"
+			// Only the first activation can be asynchronous. The portal
+			// omits activation metadata, so wait while no release is live.
+			pending = !c.direct || row.running()
 		}
-		if !pending {
+		if !pending || otherLive {
 			return errors.New("requested release is not live")
 		}
 		if err := c.wait(ctx); err != nil {
 			return err
 		}
 	}
+}
+
+func (r release) running() bool {
+	return r.Activation != nil && r.Activation.State == "running"
 }
 
 type service struct {
@@ -155,7 +181,7 @@ func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 			Next    *string
 		}
 		path := fmt.Sprintf("%s?type=static&page=%d", c.base, page)
-		if err := c.request(ctx, http.MethodGet, path, nil, "", &list); err != nil {
+		if _, err := c.request(ctx, http.MethodGet, path, nil, "", &list); err != nil {
 			return nil, false, err
 		}
 		if list.Results == nil {

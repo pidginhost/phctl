@@ -2,7 +2,6 @@ package static
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,18 +19,17 @@ import (
 	"github.com/pidginhost/phctl/internal/config"
 )
 
-// The panel uses a site token to issue a ticket. Only that ticket can go
-// to the upload endpoint, including when a different origin issued it.
-const uuidPattern = "[a-fA-F0-9]{8}-?[a-fA-F0-9]{4}-?[a-fA-F0-9]{4}-?[a-fA-F0-9]{4}-?[a-fA-F0-9]{12}"
+const uuidPattern = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
 
 var (
-	deployPath = regexp.MustCompile("^/api/account/domains/" + uuidPattern + "/static-site/deploys$")
+	deployPath = regexp.MustCompile("^/api/account/domains/(?i:" + uuidPattern + ")/static-site/deploys$")
 	// Canonical form only: IDs are compared with the server's own.
-	validID   = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+	validID   = regexp.MustCompile("^" + uuidPattern + "$")
 	validCode = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
 	label     = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 )
 
+// Upload targets carry only the ticket, even when another origin issued it.
 type target struct {
 	http       *http.Client
 	base, auth string
@@ -142,22 +140,32 @@ func (c target) path(suffix string) string {
 	return c.base + suffix + "/"
 }
 
+func (c target) diagnostic(code string, line int) string {
+	if !validCode.MatchString(code) || strings.Contains(c.auth, code) {
+		return ""
+	}
+	if line > 0 {
+		return fmt.Sprintf("%s, line %d", code, line)
+	}
+	return code
+}
+
 // Never include a response body or redirect location in diagnostics. An
 // opening response contains a bearer secret even if the JSON is invalid.
-func (c target) request(ctx context.Context, method, path string, body any, span string, dst any) error {
+func (c target) request(ctx context.Context, method, path string, body any, span string, dst any) (int, error) {
 	var reader io.Reader
 	if chunk, ok := body.([]byte); ok {
 		reader = bytes.NewReader(chunk)
 	} else if body != nil {
 		buf, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		reader = bytes.NewReader(buf)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, path, reader)
 	if err != nil {
-		return errors.New("invalid endpoint")
+		return 0, errors.New("invalid endpoint")
 	}
 	req.Header.Set("Authorization", c.auth)
 	req.Header.Set("Accept", "application/json")
@@ -170,43 +178,50 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return 0, ctx.Err()
 		}
-		return errors.New("static hosting request failed, check connectivity and TLS trust")
+		return 0, errors.New("static hosting request failed, check connectivity and TLS trust")
 	}
 	defer resp.Body.Close()
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
+	if err != nil && ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if err != nil || len(buf) > 2<<20 {
-		return errors.New("invalid static hosting response")
+		return 0, errors.New("invalid static hosting response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// The portal answers {"code": ...}, the panel {"error": ...}.
-		var failure struct{ Code, Error string }
+		var failure struct {
+			Code, Error string
+			Line        int
+		}
 		if json.Unmarshal(buf, &failure) == nil {
-			code := cmp.Or(failure.Code, failure.Error)
-			if validCode.MatchString(code) && !strings.Contains(c.auth, code) {
-				return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, code)
+			if c.direct {
+				failure.Code, failure.Line = failure.Error, 0
+			}
+			if detail := c.diagnostic(failure.Code, failure.Line); detail != "" {
+				return 0, fmt.Errorf("HTTP %d (%s)", resp.StatusCode, detail)
 			}
 		}
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	if dst == nil {
 		if resp.StatusCode != 204 {
-			return errors.New("expected HTTP 204")
+			return 0, errors.New("expected HTTP 204")
 		}
-		return nil
+		return resp.StatusCode, nil
 	}
 	if c.direct {
 		var envelope struct{ Data json.RawMessage }
 		if err = json.Unmarshal(buf, &envelope); err != nil {
-			return errors.New("invalid panel response")
+			return 0, errors.New("invalid panel response")
 		}
 		buf = envelope.Data
 	}
 	if bytes.Equal(bytes.TrimSpace(buf), []byte("null")) || json.Unmarshal(buf, dst) != nil {
-		return errors.New("missing or malformed static hosting response")
+		return 0, errors.New("missing or malformed static hosting response")
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
 func (c target) wait(ctx context.Context) error {

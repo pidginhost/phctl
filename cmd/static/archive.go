@@ -29,8 +29,61 @@ func (a *archive) close() {
 	}
 }
 
+// Strip directory suffixes that would make Lstat follow a final link.
+// Preserve interior ".." components, which may cross a symlink.
+func directoryPath(path string) string {
+	for len(path) > len(filepath.VolumeName(path))+1 {
+		last := len(path) - 1
+		if os.IsPathSeparator(path[last]) || (path[last] == '.' && os.IsPathSeparator(path[last-1])) {
+			path = path[:last]
+			continue
+		}
+		break
+	}
+	return path
+}
+
+type contextReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.src.Read(p)
+}
+
+// Limit the ZIP as it is written, including the final directory.
+type archiveWriter struct {
+	dst       io.Writer
+	remaining int64
+}
+
+func (w *archiveWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > w.remaining {
+		return 0, errors.New("compressed build exceeds 512 MiB")
+	}
+	n, err := w.dst.Write(p)
+	w.remaining -= int64(n)
+	return n, err
+}
+
+func checkInput(f *os.File, expected fs.FileInfo) error {
+	actual, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(expected, actual) || expected.Size() != actual.Size() || !expected.ModTime().Equal(actual.ModTime()) {
+		return errors.New("build input changed during packaging")
+	}
+	return nil
+}
+
 func prepare(ctx context.Context, path string) (*archive, error) {
-	info, err := os.Lstat(path)
+	dirPath := directoryPath(path)
+	info, err := os.Lstat(dirPath)
 	if err != nil {
 		return nil, err
 	}
@@ -42,17 +95,21 @@ func prepare(ctx context.Context, path string) (*archive, error) {
 			return nil, err
 		}
 		a.temporary = true
-		if err = pack(ctx, path, a.file); err != nil {
+		if err = pack(ctx, dirPath, info, a.file); err != nil {
 			a.close()
 			return nil, err
 		}
-	case info.Mode().IsRegular():
+	case info.Mode().IsRegular() && dirPath == path:
 		lower := strings.ToLower(path)
 		if !strings.HasSuffix(lower, ".zip") && !strings.HasSuffix(lower, ".tar.gz") && !strings.HasSuffix(lower, ".tgz") {
 			return nil, errors.New("expected a build directory, ZIP or tar.gz archive")
 		}
 		a.file, err = os.Open(path)
 		if err != nil {
+			return nil, err
+		}
+		if err = checkInput(a.file, info); err != nil {
+			a.close()
 			return nil, err
 		}
 	default:
@@ -64,7 +121,10 @@ func prepare(ctx context.Context, path string) (*archive, error) {
 	}
 	h := sha256.New()
 	if err == nil {
-		_, err = io.Copy(h, io.NewSectionReader(a.file, 0, a.size))
+		_, err = io.CopyN(h, contextReader{ctx, io.NewSectionReader(a.file, 0, a.size)}, a.size)
+	}
+	if err == nil && !a.temporary {
+		err = checkInput(a.file, info)
 	}
 	if err != nil {
 		a.close()
@@ -85,17 +145,24 @@ func sensitive(path string) bool {
 	return (strings.HasPrefix(name, ".") && name != ".well-known") || strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") || strings.HasSuffix(name, ".p12")
 }
 
-func pack(ctx context.Context, dir string, dst *os.File) error {
+func pack(ctx context.Context, dir string, expected fs.FileInfo, dst *os.File) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	actual, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(expected, actual) {
+		return errors.New("build directory changed during packaging")
+	}
 	tempInfo, err := dst.Stat()
 	if err != nil {
 		return err
 	}
-	zw := zip.NewWriter(dst)
+	zw := zip.NewWriter(&archiveWriter{dst: dst, remaining: maxArchive})
 	count := 0
 	var total int64
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
@@ -131,19 +198,17 @@ func pack(ctx context.Context, dir string, dst *os.File) error {
 			return err
 		}
 		defer func() { _ = in.Close() }()
+		if err = checkInput(in, info); err != nil {
+			return err
+		}
 		out, err := zw.Create(path)
 		if err != nil {
 			return err
 		}
-		if _, err = io.CopyN(out, in, info.Size()); err != nil {
+		if _, err = io.CopyN(out, contextReader{ctx, in}, info.Size()); err != nil {
 			return err
 		}
-		if n, err := dst.Seek(0, io.SeekCurrent); err != nil {
-			return err
-		} else if n > maxArchive {
-			return errors.New("compressed build exceeds 512 MiB")
-		}
-		return nil
+		return checkInput(in, info)
 	})
 	if err != nil {
 		return err

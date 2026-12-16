@@ -34,7 +34,7 @@ of the signed-in phctl account. Only use a URL from the panel you trust.
 
 ```sh
 DEPLOY_URL="https://panel.example.com/api/account/domains/$DOMAIN_ID/static-site/deploys"
-phctl static deploy dist --deploy-url "$DEPLOY_URL" --note "First build"
+phctl static deploy dist --deploy-url "$DEPLOY_URL" --force --note "First build"
 phctl static releases --deploy-url "$DEPLOY_URL"
 phctl static status "$DEPLOY_ID" --deploy-url "$DEPLOY_URL"
 phctl static activate "$RELEASE_ID" --deploy-url "$DEPLOY_URL"
@@ -54,9 +54,12 @@ phctl static releases --service 42 --site docs.example.com -o json
 phctl static activate "$RELEASE_ID" --service 42 --site docs.example.com
 ```
 
-Both modes wait for an active release. Activation asks for confirmation
-unless you pass `--force`. A timeout does not cancel a deployment on the
-server. Use `status` with the printed deployment ID and check `releases`
+Both `deploy` and `activate` ask for confirmation and wait for a live release.
+Use `--force` to skip the prompt in scripts. The first activation can take
+time while the site comes online.
+
+A timeout does not cancel a deployment on the server. Use `status` with
+the deployment ID from the upload error and check `releases`
 before retrying. The default timeout is 20 minutes. Use `--timeout 5m` to
 change it. To use a private CA, `--ca-file PATH` selects the PEM bundle
 trusted for both API and upload requests.

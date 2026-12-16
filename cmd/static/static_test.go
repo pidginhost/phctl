@@ -229,3 +229,82 @@ func TestPrivateCA(t *testing.T) {
 		}
 	}
 }
+
+func TestDeclinePublish(t *testing.T) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("contacted server after decline")
+		w.WriteHeader(400)
+	}))
+	defer s.Close()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PIDGINHOST_API_URL", s.URL)
+	t.Setenv("PIDGINHOST_API_TOKEN", "test")
+	t.Setenv("SITE_TOKEN", "test")
+	for _, flags := range [][]string{{"--service", "7", "--site", "demo.example"}, {"--deploy-url", s.URL + panelSite + "/deploys"}} {
+		cmd := newCommand(s.Client(), time.Millisecond)
+		var out, diagnostics bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&diagnostics)
+		cmd.SetIn(strings.NewReader("n\n"))
+		cmd.SetArgs(append([]string{"deploy", siteDir(t)}, flags...))
+		if err := cmd.Execute(); err != nil || out.Len() != 0 || !strings.Contains(diagnostics.String(), s.URL) {
+			t.Fatalf("decline returned %v, stdout %q, stderr %q", err, out.String(), diagnostics.String())
+		}
+	}
+}
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (fn transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+
+func TestUploadSliceLifetime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dist.zip")
+	if err := os.WriteFile(path, []byte("abcdef"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := prepare(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	// A RoundTripper may close the request body after returning the response.
+	var first io.ReadCloser
+	response := func(data string) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(data))}, nil
+	}
+	transport := transportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPost {
+			defer r.Body.Close()
+			return response(fmt.Sprintf(`{"data":{"id":"%s","state":"active"}}`, id))
+		}
+		n := 3
+		if first == nil {
+			first = r.Body
+		} else {
+			defer first.Close()
+			defer r.Body.Close()
+			b, err := io.ReadAll(first)
+			if err != nil || string(b) != "abc" {
+				t.Errorf("first upload slice changed: %q, %v", b, err)
+			}
+			n = 6
+		}
+		return response(fmt.Sprintf(`{"data":{"received_bytes":%d}}`, n))
+	})
+	c := target{direct: true, base: "https://panel.example" + upload, http: &http.Client{Transport: transport}}
+	if _, err := c.transfer(t.Context(), a, id, 3); err == nil || !strings.Contains(err.Error(), "unexpected deployment state active") {
+		t.Fatalf("expected rejection of premature active state, got %v", err)
+	}
+}
+
+func TestPortalFailure(t *testing.T) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(400)
+		fmt.Fprintln(w, `{"code":"config_invalid","message":"private","extra":{},"line":4}`)
+	}))
+	defer s.Close()
+	_, err := run(t, s, "deploy", siteDir(t), "--service", "7", "--site", "demo.example")
+	if err == nil || !strings.Contains(err.Error(), "config_invalid") || !strings.Contains(err.Error(), "line 4") {
+		t.Fatalf("missing portal diagnostic: %v", err)
+	}
+}
