@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/confirm"
@@ -48,14 +49,15 @@ func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error 
 }
 
 func status(ctx context.Context, c target, cmd *cobra.Command, args []string) error {
-	if !validID.MatchString(args[0]) {
+	id := strings.ToLower(args[0])
+	if !validID.MatchString(id) {
 		return errors.New("invalid deployment ID")
 	}
 	var st state
-	if err := c.request(ctx, http.MethodGet, c.path("/deploys/"+args[0]), nil, "", &st); err != nil {
+	if err := c.request(ctx, http.MethodGet, c.path("/deploys/"+id), nil, "", &st); err != nil {
 		return err
 	}
-	if st.ID != args[0] || st.State == "" {
+	if st.ID != id || st.State == "" {
 		return errors.New("missing deployment status")
 	}
 	return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), st, "%s  %s\n", st.ID, st.State)
@@ -97,7 +99,7 @@ func releases(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 }
 
 func activate(ctx context.Context, c target, cmd *cobra.Command, args []string) error {
-	id := args[0]
+	id := strings.ToLower(args[0])
 	if !validID.MatchString(id) {
 		return errors.New("invalid release ID")
 	}

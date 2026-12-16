@@ -18,7 +18,8 @@ func TestVersions(t *testing.T) {
 				if !direct && r.Header.Get("Authorization") != "Token account-private" {
 					t.Error("wrong auth")
 				}
-				switch r.Method + " " + r.URL.Path {
+				// Both servers parse IDs case-insensitively.
+				switch r.Method + " " + strings.ToLower(r.URL.Path) {
 				case "GET /api/hosting/hosting/7/sites/":
 					_, _ = fmt.Fprint(w, `{"results":[{"domain":"demo.example","state":"live"}]}`)
 				case "GET " + panelSite + "/releases":
@@ -48,7 +49,8 @@ func TestVersions(t *testing.T) {
 					t.Errorf("sites: %s %v", out, err)
 				}
 			}
-			for _, args := range [][]string{{"releases"}, {"activate", id}, {"status", id}} {
+			upper := strings.ToUpper(id)
+			for _, args := range [][]string{{"releases"}, {"activate", id}, {"status", id}, {"activate", upper}, {"status", upper}} {
 				out, err := run(t, s, append(args, flags...)...)
 				if err != nil || !strings.Contains(out, id) {
 					t.Errorf("%s: %s %v", args[0], out, err)
@@ -60,7 +62,7 @@ func TestVersions(t *testing.T) {
 func TestRefuseInvalidTargets(t *testing.T) {
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { t.Error("unexpected request"); w.WriteHeader(400) }))
 	defer s.Close()
-	for _, args := range [][]string{{"sites"}, {"releases", "--service", "7", "--site", "../other"}, {"status", "invalid", "--service", "7", "--site", "demo.example"}, {"deploy", "dist", "--deploy-url", "http://example.test" + panelSite + "/deploys"}, {"releases", "--service", "7", "--deploy-url", s.URL + panelSite + "/deploys"}, {"sites", "--service", "7", "--timeout", "0"}} {
+	for _, args := range [][]string{{"sites"}, {"releases", "--service", "7", "--site", "../other"}, {"status", "invalid", "--service", "7", "--site", "demo.example"}, {"activate", strings.ReplaceAll(id, "-", ""), "--service", "7", "--site", "demo.example"}, {"deploy", "dist", "--deploy-url", "http://example.test" + panelSite + "/deploys"}, {"releases", "--service", "7", "--deploy-url", s.URL + panelSite + "/deploys"}, {"sites", "--service", "7", "--timeout", "0"}} {
 		if _, err := run(t, s, args...); err == nil {
 			t.Errorf("accepted %v", args)
 		}

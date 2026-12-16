@@ -131,7 +131,7 @@ func TestPublish(t *testing.T) {
 }
 
 func TestBadUpload(t *testing.T) {
-	for _, mode := range []string{"redirect", "other-origin", "wrong-id", "limit", "offset", "failed", "malformed", "empty", "wrong-state", "refusal"} {
+	for _, mode := range []string{"redirect", "other-origin", "wrong-id", "limit", "offset", "failed", "malformed", "empty", "wrong-state", "refusal", "gap"} {
 		t.Run(mode, func(t *testing.T) {
 			s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -160,8 +160,14 @@ func TestBadUpload(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"data":{"id":"%s","ticket":"ticket-private","upload_url":"%s","limits":{"slice_bytes":1024,"archive_bytes":%d}}}`, id, path, limit)
 				case upload + "/archive":
-					if mode != "offset" && mode != "failed" && mode != "wrong-state" {
+					if mode != "offset" && mode != "failed" && mode != "wrong-state" && mode != "gap" {
 						t.Error("unexpected upload")
+					}
+					if mode == "gap" {
+						// The panel's error shape.
+						w.WriteHeader(http.StatusConflict)
+						_, _ = fmt.Fprint(w, `{"error":"archive_range_gap"}`)
+						return
 					}
 					n := r.ContentLength
 					if mode == "offset" {
@@ -190,6 +196,9 @@ func TestBadUpload(t *testing.T) {
 				t.Fatalf("unexpected success %s", got)
 			}
 			if mode == "failed" && !strings.Contains(err.Error(), "config_invalid") {
+				t.Fatal(err)
+			}
+			if mode == "gap" && !strings.Contains(err.Error(), "archive_range_gap") {
 				t.Fatal(err)
 			}
 		})

@@ -2,6 +2,7 @@ package static
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -25,9 +26,10 @@ const uuidPattern = "[a-fA-F0-9]{8}-?[a-fA-F0-9]{4}-?[a-fA-F0-9]{4}-?[a-fA-F0-9]
 
 var (
 	deployPath = regexp.MustCompile("^/api/account/domains/" + uuidPattern + "/static-site/deploys$")
-	validID    = regexp.MustCompile("^" + uuidPattern + "$")
-	validCode  = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
-	label      = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+	// Canonical form only: IDs are compared with the server's own.
+	validID   = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+	validCode = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
+	label     = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 )
 
 type target struct {
@@ -178,9 +180,13 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 		return errors.New("invalid static hosting response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var failure struct{ Code string }
-		if json.Unmarshal(buf, &failure) == nil && validCode.MatchString(failure.Code) && !strings.Contains(c.auth, failure.Code) {
-			return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, failure.Code)
+		// The portal answers {"code": ...}, the panel {"error": ...}.
+		var failure struct{ Code, Error string }
+		if json.Unmarshal(buf, &failure) == nil {
+			code := cmp.Or(failure.Code, failure.Error)
+			if validCode.MatchString(code) && !strings.Contains(c.auth, code) {
+				return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, code)
+			}
 		}
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
