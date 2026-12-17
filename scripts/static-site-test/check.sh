@@ -15,6 +15,11 @@ check() {
     echo "Expected /$1 to return $2" >&2
     exit 1
 }
+if [[ "$PHCTL_TEST_STATIC_NODE" == 1 ]]; then
+    curl -sS -H 'Host: demo.example.test' -o placeholder.html -w '%{http_code}' http://127.0.0.1/ | grep -qx 404
+    grep -q 'Nothing has been published' placeholder.html
+    echo 'Verified the placeholder before the first deployment.'
+fi
 mkdir dist
 printf 'first' > dist/index.html
 printf 'spa = true\n' > dist/pidgin.toml
@@ -25,6 +30,11 @@ first="$(jq -er 'select(.state=="active") | .id' first.json)"
 site status "$first" | jq -e --arg v "$first" '.state=="active" and .id==$v'
 check '' first
 check app.js asset
+if [[ "$PHCTL_TEST_STATIC_NODE" == 1 ]]; then
+    curl -sS -H 'Host: www.demo.example.test' -o /dev/null -w '%{http_code} %{redirect_url}' 'http://127.0.0.1/a?b=1' |
+        grep -Fxq '301 http://demo.example.test/a?b=1'
+    echo 'Verified the canonical redirect with its path and query.'
+fi
 curl -fsS -H 'Host: demo.example.test' http://127.0.0.1/blob | cmp - dist/blob
 echo 'The served 9 MiB asset matches the build.'
 check deep/link first

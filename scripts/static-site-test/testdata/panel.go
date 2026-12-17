@@ -37,15 +37,16 @@ func TestCLIPublish(t *testing.T) {
 	owner := &models.User{Email: "owner@example.test", Username: "testowner", PasswordHash: hash, Role: models.RoleOwner, DisplayName: "Owner", Status: models.StatusActive}
 	require.NoError(t, repo.NewUserRepo(db).Create(ctx, owner))
 	node := &models.Node{Name: "testnode", Hostname: "node.example.test", IPAddress: "127.0.0.1", Mode: models.NodeModeAllInOne, Status: models.NodeStatusActive, MaxAccounts: 10, AgentURL: "127.0.0.1:19090", AgentToken: "fixture"}
+	planID, caps := fixturePlan(t, db, node)
 	require.NoError(t, repo.NewNodeRepo(db).Create(ctx, node))
-	require.NoError(t, repo.NewNodeHealthRepo(db).Upsert(ctx, &models.NodeHealth{NodeID: node.ID, ReceivedAt: time.Now().UTC(), Capabilities: []string{models.StaticSitesCapability}}))
-	acct, user, err := service.NewAccountService(db, nil, nil).CreateAccount(ctx, service.CreateAccountInput{Username: "alice", Email: "alice@example.test", Password: uuid.NewString(), ResellerID: owner.ID, NodeID: &node.ID, MainDomain: "demo.example.test"})
+	require.NoError(t, repo.NewNodeHealthRepo(db).Upsert(ctx, &models.NodeHealth{NodeID: node.ID, ReceivedAt: time.Now().UTC(), Capabilities: caps}))
+	acct, user, err := service.NewAccountService(db, nil, nil).CreateAccount(ctx, service.CreateAccountInput{Username: "alice", Email: "alice@example.test", Password: uuid.NewString(), ResellerID: owner.ID, PlanID: planID, NodeID: &node.ID, MainDomain: "demo.example.test"})
 	require.NoError(t, err)
 	domains, err := repo.NewDomainRepo(db).ListByAccount(ctx, acct.ID)
 	require.NoError(t, err)
 	require.Len(t, domains, 1)
 	d := domains[0]
-	require.NoError(t, repo.NewStaticSiteRepo(db).Upsert(ctx, &models.StaticSite{DomainID: d.ID, SPAMode: models.StaticSPAModeAuto}))
+	push := fixtureSite(t, db, acct, user, &d)
 	raw, tokenHash, err := auth.GenerateAPIToken()
 	require.NoError(t, err)
 	tokens := repo.NewAPITokenRepo(db)
@@ -66,7 +67,7 @@ func TestCLIPublish(t *testing.T) {
 	events := service.NewEventDispatcher()
 	events.On(service.EventDomainUpdated, func(_ context.Context, e service.Event) {
 		if e.AccountID == acct.ID && e.Domain.ID == d.ID {
-			if err := os.WriteFile("/tmp/push", []byte(e.Domain.Name), 0600); err != nil {
+			if err := push(); err != nil {
 				t.Error(err)
 			}
 		}

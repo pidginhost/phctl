@@ -17,10 +17,13 @@ export CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOWORK=off
 go build -o "$work/phctl" .
 # Add test files at compile time. No edits to either checkout.
 python3 - "$panel" "$node" "$here" "$work" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 panel, node, here, work = map(pathlib.Path, sys.argv[1:])
 for name, folder in [('agent',node/'internal/sites'),('panel',panel/'core/internal/api/account')]:
     overlay = {'Replace':{str(folder/'phctl_static_test.go'):str(here/'testdata'/f'{name}.go')}}
+    if name == 'panel':
+        profile = 'dedicated' if os.getenv('PHCTL_TEST_STATIC_NODE') == '1' else 'hosting'
+        overlay['Replace'][str(folder/'phctl_profile_test.go')] = str(here/'testdata'/f'{profile}.go')
     (work/f'{name}.json').write_text(json.dumps(overlay))
 PY
 (cd "$node" && go test -c -overlay "$work/agent.json" -o "$work/worker.test" ./internal/sites)
@@ -28,7 +31,7 @@ PY
 (cd "$panel/core" && GOWORK="$work/go.work" go test -c -overlay "$work/panel.json" -o "$work/panel.test" ./internal/api/account)
 cp "$here/check.sh" "$work"
 docker build -t phctl-static-test:local - < "$here/Dockerfile"
-docker run --rm --network none -v "$work:/fixture:ro" -v "$panel/core/migrations:/sql:ro" \
+docker run --rm --network none -e PHCTL_TEST_STATIC_NODE="${PHCTL_TEST_STATIC_NODE:-0}" -v "$work:/fixture:ro" -v "$panel/core/migrations:/sql:ro" \
   phctl-static-test:local bash -eo pipefail -c '
     install -m 755 /fixture/worker.test /usr/local/bin/worker.test
     pg_ctlcluster 15 main start

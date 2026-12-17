@@ -13,6 +13,21 @@ From the CLI checkout, with Go 1.27, Python 3 and local Docker installed, run
 bash scripts/static-site-test/run.sh ../phpanel ../phpanel-server-agent
 ```
 
+To test dedicated nodes, use a panel checkout with the static node and
+plan migrations, plus an agent with the static profile. Run
+
+```sh
+PHCTL_TEST_STATIC_NODE=1 bash scripts/static-site-test/run.sh ../phpanel ../phpanel-server-agent
+```
+
+This creates a static plan and a one-site account through the panel service.
+The agent checks the panel's tenant message against its static profile.
+The test checks the unpublished page, publishes through the same deploy URL
+and checks a redirect from the extra name with its path and query intact.
+The local adapter passes protobuf messages in place of the enrollment and
+control channel. DNS, certificate issuance and cloud billing stay outside
+the test.
+
 The build may fetch dependencies and a Debian image. The test itself has no
 external network and uses no cloud account. It starts PostgreSQL, the panel's
 HTTPS routes and deployment runner, the agent's gRPC site service and file
@@ -26,8 +41,8 @@ requests the page, a JavaScript asset and a nested route over HTTP. Edit
 
 ## With a single-site token
 
-Enable static hosting on an existing domain in a compatible panel, then
-create a token for that site. Put the secret in the masked `SITE_TOKEN`
+On a hosting plan, enable static hosting on an existing domain. On a
+static plan, add a domain. Create a token for that site. Put the secret in the masked `SITE_TOKEN`
 environment variable. Use the deploy URL shown with it, or build it from
 the trusted HTTPS account origin and domain UUID. This path is independent
 of the signed-in phctl account. Only use a URL from the panel you trust.

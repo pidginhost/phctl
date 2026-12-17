@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Test deployment to a dedicated static node locally, including the unpublished page and domain redirects.
+
 ## v0.24.0
 
 ### Added
