@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The local static publishing test now runs from the panel checkout. The CLI works as before.
+
 ## v0.24.0
 
 ### Added
