@@ -4,40 +4,19 @@ Start with a built directory such as `dist/` or a ZIP or tar.gz archive.
 Choose a site where replacing the live version is intended. Publishing can
 prune older versions when space runs low. Keep your own copy.
 
-## Try it locally
+## Test publishing locally
 
-Use matching feature checkouts of phctl, phpanel and phpanel-server-agent.
-From the CLI checkout, with Go 1.27, Python 3 and local Docker installed, run
-
-```sh
-bash scripts/static-site-test/run.sh ../phpanel ../phpanel-server-agent
-```
-
-To test dedicated nodes, use a panel checkout with the static node and
-plan migrations, plus an agent with the static profile. Run
+The panel repository runs the isolated publishing test. From its root,
+pass the CLI and server agent checkouts in that order. The second command
+exercises a dedicated static node.
 
 ```sh
-PHCTL_TEST_STATIC_NODE=1 bash scripts/static-site-test/run.sh ../phpanel ../phpanel-server-agent
+bash scripts/static-site-test/run.sh ../phctl ../phpanel-server-agent
+PHCTL_TEST_STATIC_NODE=1 bash scripts/static-site-test/run.sh ../phctl ../phpanel-server-agent
 ```
 
-This creates a static plan and a one-site account through the panel service.
-The agent checks the panel's tenant message against its static profile.
-The test checks the unpublished page, publishes through the same deploy URL
-and checks a redirect from the extra name with its path and query intact.
-The local adapter passes protobuf messages in place of the enrollment and
-control channel. DNS, certificate issuance and cloud billing stay outside
-the test.
-
-The build may fetch dependencies and a Debian image. The test itself has no
-external network and uses no cloud account. It starts PostgreSQL, the panel's
-HTTPS routes and deployment runner, the agent's gRPC site service and file
-worker, and nginx inside a temporary container. It uses a test account and
-a scoped token. A test adapter passes the first domain update to the nginx
-provisioner. No production enrollment, DNS, ACME or billing is involved.
-
-Check for `PASS: deploy, update, rollback and rejected version`. The test
-requests the page, a JavaScript asset and a nested route over HTTP. Edit
-`scripts/static-site-test/check.sh` to try other files or assertions.
+The test uses local Docker and a test account. Building and unit testing
+phctl requires only this checkout.
 
 ## With a single-site token
 

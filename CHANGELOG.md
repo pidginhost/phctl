@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-### Added
+### Changed
 
-- Test deployment to a dedicated static node locally, including the unpublished page and domain redirects.
+- The local static publishing test now runs from the panel checkout. The CLI works as before.
 
 ## v0.24.0
 
