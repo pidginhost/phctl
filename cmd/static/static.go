@@ -3,6 +3,7 @@ package static
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -20,7 +21,7 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	var opt options
 	flags := cmd.PersistentFlags()
 	flags.StringVar(&opt.caFile, "ca-file", "", "Trust only this PEM certificate bundle for static hosting requests")
-	flags.Int64Var(&opt.service, "service", 0, "Static hosting service ID")
+	flags.Int64Var(&opt.service, "service", 0, "Hosting service ID (optional for a single subscription or unique site)")
 	flags.StringVar(&opt.domain, "site", "", "Site domain")
 	flags.StringVar(&opt.deployURL, "deploy-url", "", "Panel deploy URL for a scoped SITE_TOKEN")
 	flags.DurationVar(&opt.timeout, "timeout", 20*time.Minute, "Maximum time to wait for the operation")
@@ -28,12 +29,22 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	type action func(context.Context, target, *cobra.Command, []string) error
 	add := func(use, short string, n int, fn action) *cobra.Command {
 		sub := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(n), RunE: func(sub *cobra.Command, args []string) error {
-			c, err := opt.connect(client, interval, sub.Name())
-			if err != nil {
-				return err
+			if sub.Flags().Changed("service") && opt.service <= 0 {
+				return errors.New("--service must be a positive ID")
+			}
+			if sub.Name() == "add" {
+				domain, err := siteDomain(args[0])
+				if err != nil {
+					return err
+				}
+				args[0] = domain
 			}
 			ctx, cancel := context.WithTimeout(sub.Context(), opt.timeout)
 			defer cancel()
+			c, err := opt.connect(ctx, client, interval, sub.Name())
+			if err != nil {
+				return err
+			}
 			return fn(ctx, c, sub, args)
 		}}
 		cmd.AddCommand(sub)
@@ -60,6 +71,7 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	deploy.Flags().StringVar(&note, "note", "", "Version note (up to 200 characters)")
 	add("services", "List static hosting services", 0, services)
 	add("sites", "List sites on a hosting service", 0, sites)
+	add("add <domain>", "Add a website to a static hosting subscription", 1, addSite)
 	add("status <deploy-id>", "Show a deployment's state", 1, status)
 	add("releases", "List published versions", 0, releases)
 	add("activate <release-id>", "Make a retained version live", 1, activate)

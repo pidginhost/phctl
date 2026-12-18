@@ -1,6 +1,7 @@
 package static
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -64,7 +65,7 @@ func TestVersions(t *testing.T) {
 func TestRefuseInvalidTargets(t *testing.T) {
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { t.Error("unexpected request"); w.WriteHeader(400) }))
 	defer s.Close()
-	for _, args := range [][]string{{"sites"}, {"releases", "--service", "7", "--site", "../other"}, {"status", "invalid", "--service", "7", "--site", "demo.example"}, {"activate", strings.ReplaceAll(id, "-", ""), "--service", "7", "--site", "demo.example"}, {"deploy", "dist", "--deploy-url", "http://example.test" + panelSite + "/deploys"}, {"releases", "--service", "7", "--deploy-url", s.URL + panelSite + "/deploys"}, {"sites", "--service", "7", "--timeout", "0"}} {
+	for _, args := range [][]string{{"sites", "--service", "0"}, {"releases", "--service", "7", "--site", "../other"}, {"status", "invalid", "--service", "7", "--site", "demo.example"}, {"activate", strings.ReplaceAll(id, "-", ""), "--service", "7", "--site", "demo.example"}, {"deploy", "dist", "--deploy-url", "http://example.test" + panelSite + "/deploys"}, {"releases", "--service", "7", "--deploy-url", s.URL + panelSite + "/deploys"}, {"sites", "--service", "7", "--timeout", "0"}} {
 		if _, err := run(t, s, args...); err == nil {
 			t.Errorf("accepted %v", args)
 		}
@@ -194,7 +195,7 @@ func TestInvalidDeployDomainID(t *testing.T) {
 	t.Setenv("SITE_TOKEN", "test")
 	for _, domainID := range []string{strings.Replace(id, "-", "", 1), strings.ReplaceAll(id, "-", "")} {
 		o := options{deployURL: "https://panel.example/api/account/domains/" + domainID + "/static-site/deploys", timeout: time.Minute}
-		if _, err := o.connect(http.DefaultClient, time.Second, "deploy"); err == nil {
+		if _, err := o.connect(context.Background(), http.DefaultClient, time.Second, "deploy"); err == nil {
 			t.Error("accepted a noncanonical domain ID")
 		}
 	}

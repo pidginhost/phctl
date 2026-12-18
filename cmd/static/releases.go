@@ -29,23 +29,31 @@ type release struct {
 	} `json:"activation,omitempty" yaml:"activation,omitempty"`
 }
 
-func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
+func (c target) listSites(ctx context.Context) ([]site, error) {
 	var list struct{ Results []site }
 	if _, err := c.request(ctx, http.MethodGet, c.path(""), nil, "", &list); err != nil {
-		return err
+		return nil, err
 	}
 	if list.Results == nil {
-		return errors.New("missing site list")
+		return nil, errors.New("missing site list")
 	}
 	for _, row := range list.Results {
 		if row.Domain == "" || row.State == "" || (row.Live != "" && !validID.MatchString(row.Live)) {
-			return errors.New("invalid site record")
+			return nil, errors.New("invalid site record")
 		}
 	}
-	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), list.Results, func(w io.Writer) {
+	return list.Results, nil
+}
+
+func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
+	rows, err := c.listSites(ctx)
+	if err != nil {
+		return err
+	}
+	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
 		output.PrintRow(tw, "DOMAIN", "STATE", "LIVE RELEASE")
-		for _, s := range list.Results {
+		for _, s := range rows {
 			output.PrintRow(tw, s.Domain, s.State, s.Live)
 		}
 		tw.Flush()
@@ -174,8 +182,8 @@ type service struct {
 	Status   string `json:"status" yaml:"status"`
 }
 
-func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
-	rows, err := cmdutil.FetchAll(func(page int32) ([]service, bool, error) {
+func (c target) subscriptions(ctx context.Context) ([]service, error) {
+	return cmdutil.FetchAll(func(page int32) ([]service, bool, error) {
 		var list struct {
 			Results []service
 			Next    *string
@@ -194,6 +202,10 @@ func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 		}
 		return list.Results, list.Next != nil, nil
 	})
+}
+
+func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) error {
+	rows, err := c.subscriptions(ctx)
 	if err != nil {
 		return err
 	}
@@ -202,7 +214,7 @@ func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
-		output.PrintRow(tw, "ID", "HOSTNAME", "STATUS")
+		output.PrintRow(tw, "ID", "LABEL", "STATUS")
 		for _, row := range rows {
 			output.PrintRow(tw, row.ID, row.Hostname, row.Status)
 		}

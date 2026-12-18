@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Create websites with `phctl static add DOMAIN`. Account commands now infer the subscription when there is only one active subscription or a unique matching site. Explicit `--service` IDs still work.
+
 ### Changed
 
 - The local static publishing test now runs from the panel checkout. The CLI works as before.

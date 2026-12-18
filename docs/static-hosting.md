@@ -42,11 +42,23 @@ Use a saved connection as usual, including `--context NAME` if needed.
 
 ```sh
 phctl static services
-phctl static sites --service 42
-phctl static deploy dist --service 42 --site docs.example.com --note "First build"
-phctl static releases --service 42 --site docs.example.com -o json
-phctl static activate "$RELEASE_ID" --service 42 --site docs.example.com
+phctl static sites
+phctl static add docs.example.com
+phctl static deploy dist --site docs.example.com --note "First build"
+phctl static releases --site docs.example.com -o json
+phctl static activate "$RELEASE_ID" --site docs.example.com
 ```
+
+A subscription can start empty. If `add` requests a DNS TXT record, publish
+the exact name and value shown and repeat the same command after propagation.
+Connect the site's address using the DNS information in your hosting panel.
+
+For multiple active subscriptions, use `phctl static services` to get the IDs.
+Specify `--service 42` when listing or adding sites. For an existing site,
+phctl matches its primary domain across subscriptions. If any list is
+unavailable or the match is ambiguous, give the service ID explicitly.
+Changing the subscription label does not affect selection. Scoped CI tokens
+continue to use `--deploy-url` without any subscription lookup.
 
 Both `deploy` and `activate` ask for confirmation and wait for a live release.
 Use `--force` to skip the prompt in scripts. The first activation can take
