@@ -24,9 +24,10 @@ const uuidPattern = "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12
 var (
 	deployPath = regexp.MustCompile("^/api/account/domains/(?i:" + uuidPattern + ")/static-site/deploys$")
 	// Canonical form only: IDs are compared with the server's own.
-	validID   = regexp.MustCompile("^" + uuidPattern + "$")
-	validCode = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
-	label     = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+	validID    = regexp.MustCompile("^" + uuidPattern + "$")
+	proofValue = regexp.MustCompile("^[a-f0-9]{40}$")
+	validCode  = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
+	label      = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 )
 
 // Upload targets carry only the ticket, even when another origin issued it.
@@ -52,7 +53,7 @@ func endpoint(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func (o *options) connect(client *http.Client, interval time.Duration, command string) (target, error) {
+func (o *options) connect(ctx context.Context, client *http.Client, interval time.Duration, command string) (target, error) {
 	var c target
 	if o.timeout <= 0 {
 		return c, errors.New("--timeout must be positive")
@@ -75,7 +76,7 @@ func (o *options) connect(client *http.Client, interval time.Duration, command s
 	c.http = &safe
 	c.interval = interval
 	if o.deployURL != "" {
-		if command == "sites" || command == "services" || o.service != 0 || o.domain != "" {
+		if command == "sites" || command == "add" || command == "services" || o.service != 0 || o.domain != "" {
 			return c, errors.New("use either --deploy-url or --service and --site")
 		}
 		u, err := endpoint(o.deployURL)
@@ -90,9 +91,6 @@ func (o *options) connect(client *http.Client, interval time.Duration, command s
 		c.auth = "Bearer " + token
 		c.direct = true
 		return c, nil
-	}
-	if command != "services" && o.service <= 0 {
-		return c, errors.New("supply --service ID and --site DOMAIN or --deploy-url URL")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -112,25 +110,43 @@ func (o *options) connect(client *http.Client, interval time.Duration, command s
 		}
 		return c, nil
 	}
-	c.base += fmt.Sprintf("%d/sites", o.service)
-	if command == "sites" {
+	var domain string
+	if command == "sites" || command == "add" {
 		if o.domain != "" {
-			return c, errors.New("omit --site when listing sites")
+			return c, errors.New("omit --site when listing or adding sites")
 		}
-		return c, nil
+	} else {
+		domain, err = siteDomain(o.domain)
+		if err != nil {
+			return c, err
+		}
 	}
-	domain := strings.ToLower(o.domain)
+	serviceID := o.service
+	if serviceID == 0 {
+		serviceID, err = c.selectService(ctx, domain)
+		if err != nil {
+			return c, err
+		}
+	}
+	c = c.forService(serviceID)
+	if domain != "" {
+		c.base += "/" + domain
+	}
+	return c, nil
+}
+
+func siteDomain(raw string) (string, error) {
+	domain := strings.ToLower(raw)
 	parts := strings.Split(domain, ".")
 	if len(parts) < 2 || len(domain) > 253 {
-		return c, errors.New("set --site to a domain")
+		return "", errors.New("provide a domain (use --site for an existing website)")
 	}
 	for _, p := range parts {
 		if !label.MatchString(p) {
-			return c, errors.New("invalid domain, use ASCII or punycode")
+			return "", errors.New("invalid domain, use ASCII or punycode")
 		}
 	}
-	c.base += "/" + domain
-	return c, nil
+	return domain, nil
 }
 
 func (c target) path(suffix string) string {
@@ -194,10 +210,21 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 		var failure struct {
 			Code, Error string
 			Line        int
+			Extra       struct {
+				Name  string `json:"txt_name"`
+				Value string `json:"txt_value"`
+			}
 		}
 		if json.Unmarshal(buf, &failure) == nil {
 			if c.direct {
 				failure.Code, failure.Line = failure.Error, 0
+			}
+			// The one actionable DNS challenge is safe to show only for the exact
+			// domain just requested. Never echo the server's free-form error text.
+			if add, ok := body.(addRequest); ok && resp.StatusCode == http.StatusConflict &&
+				failure.Code == "txt_needed" && failure.Extra.Name == "_pidginhost-site."+add.Domain &&
+				proofValue.MatchString(failure.Extra.Value) && !strings.Contains(c.auth, failure.Extra.Value) {
+				return 0, fmt.Errorf("add a DNS TXT record named %s with value %s, then retry phctl static add %s", failure.Extra.Name, failure.Extra.Value, add.Domain)
 			}
 			if detail := c.diagnostic(failure.Code, failure.Line); detail != "" {
 				return 0, fmt.Errorf("HTTP %d (%s)", resp.StatusCode, detail)
