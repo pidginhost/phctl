@@ -90,9 +90,16 @@ func (c target) versions(ctx context.Context) ([]release, error) {
 	if list.Results == nil {
 		return nil, errors.New("missing release list")
 	}
+	live := false
 	for _, r := range list.Results {
 		if !validID.MatchString(r.ID) {
 			return nil, errors.New("missing release ID")
+		}
+		if r.Live {
+			if live {
+				return nil, errors.New("multiple live releases")
+			}
+			live = true
 		}
 	}
 	return list.Results, nil
