@@ -24,11 +24,16 @@ const upload = "/api/static-deploys/" + id
 
 func run(t *testing.T, server *httptest.Server, args ...string) (string, error) {
 	t.Helper()
+	return runClient(t, server.Client(), server.URL, args...)
+}
+
+func runClient(t *testing.T, client *http.Client, apiURL string, args ...string) (string, error) {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("PIDGINHOST_API_URL", server.URL)
+	t.Setenv("PIDGINHOST_API_URL", apiURL)
 	t.Setenv("PIDGINHOST_API_TOKEN", "account-private")
 	t.Setenv("SITE_TOKEN", "site-private")
-	cmd := newCommand(server.Client(), time.Millisecond)
+	cmd := newCommand(client, time.Millisecond)
 	cmd.PersistentFlags().StringP("output", "o", "json", "")
 	cmd.PersistentFlags().BoolP("force", "f", true, "")
 	cmd.SilenceUsage = true
@@ -66,6 +71,10 @@ func TestPublish(t *testing.T) {
 					t.Error("wrong upload credential")
 				}
 				switch r.Method + " " + r.URL.Path {
+				case "POST " + controlSite + "/inventory/":
+					_, _ = fmt.Fprint(w, `{"format":"phd1","base":"","hashes":""}`)
+				case "POST " + panelSite + "/inventory":
+					_, _ = fmt.Fprint(w, `{"data":{"format":"phd1","base":"","hashes":""}}`)
 				case "POST " + controlSite + "/deploys/", "POST " + panelSite + "/deploys":
 					var in struct {
 						Size         int
@@ -122,6 +131,9 @@ func TestPublish(t *testing.T) {
 			if err != nil || !json.Valid([]byte(got)) || !strings.Contains(got, "active") {
 				t.Fatalf("%v %s", err, got)
 			}
+			if !bytes.HasPrefix(body.Bytes(), []byte("PK")) {
+				t.Fatal("expected ordinary ZIP for empty site")
+			}
 			zr, err := zip.NewReader(bytes.NewReader(body.Bytes()), int64(body.Len()))
 			if err != nil || len(zr.File) != 1 || zr.File[0].Name != "index.html" {
 				t.Fatalf("bad package %v", err)
@@ -135,6 +147,8 @@ func TestBadUpload(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
+				case panelSite + "/inventory":
+					_, _ = fmt.Fprint(w, `{"data":{"format":"phd1","base":"","hashes":""}}`)
 				case panelSite + "/deploys":
 					path := upload
 					limit := 1024
@@ -299,7 +313,11 @@ func TestUploadSliceLifetime(t *testing.T) {
 }
 
 func TestPortalFailure(t *testing.T) {
-	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == controlSite+"/inventory/" {
+			_, _ = fmt.Fprint(w, `{"format":"phd1","base":"","hashes":""}`)
+			return
+		}
 		w.WriteHeader(400)
 		fmt.Fprintln(w, `{"code":"config_invalid","message":"private","extra":{},"line":4}`)
 	}))

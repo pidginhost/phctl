@@ -199,11 +199,15 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 		return 0, errors.New("static hosting request failed, check connectivity and TLS trust")
 	}
 	defer resp.Body.Close()
-	buf, err := io.ReadAll(io.LimitReader(resp.Body, (2<<20)+1))
+	maxResponse := int64(2 << 20)
+	if _, ok := dst.(*inventoryResponse); ok {
+		maxResponse = 3 << 20
+	}
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil && ctx.Err() != nil {
 		return 0, ctx.Err()
 	}
-	if err != nil || len(buf) > 2<<20 {
+	if err != nil || int64(len(buf)) > maxResponse {
 		return 0, errors.New("invalid static hosting response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
