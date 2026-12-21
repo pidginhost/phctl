@@ -26,6 +26,7 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	flags.StringVar(&opt.deployURL, "deploy-url", "", "Panel deploy URL for a scoped SITE_TOKEN")
 	flags.DurationVar(&opt.timeout, "timeout", 20*time.Minute, "Maximum time to wait for the operation")
 	var note string
+	var full bool
 	type action func(context.Context, target, *cobra.Command, []string) error
 	add := func(use, short string, n int, fn action) *cobra.Command {
 		sub := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(n), RunE: func(sub *cobra.Command, args []string) error {
@@ -51,14 +52,35 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 		return sub
 	}
 	deploy := add("deploy <directory|archive>", "Publish built files and wait for the version to go live", 1, func(ctx context.Context, c target, sub *cobra.Command, args []string) error {
-		if !c.confirm(sub, fmt.Sprintf("Replace the live site at %s? Older versions may be pruned.", c.base)) {
+		if !c.confirm(sub, fmt.Sprintf("Replace the live site at %s? Only one rollback is kept.", c.base)) {
 			return nil
 		}
-		a, err := prepare(ctx, args[0])
+		lookup := c.inventory
+		if full {
+			lookup = nil
+		}
+		a, err := prepareBuild(ctx, args[0], lookup)
 		if err != nil {
 			return err
 		}
 		defer a.close()
+		if a.unchanged != "" {
+			// A publish or rollback may have completed while we hashed the build.
+			rows, err := c.versions(ctx)
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				if r.Live && r.ID == a.unchanged {
+					same := state{ID: r.ID, State: "active", Unchanged: true}
+					return output.Result(sub.OutOrStdout(), cmdutil.OutputFormat(sub), same, "No changes. Keeping release %s\n", r.ID)
+				}
+			}
+			return errors.New("live version changed during comparison, check releases before retrying")
+		}
+		if a.reused > 0 && cmdutil.OutputFormat(sub) == output.FormatTable {
+			fmt.Fprintf(sub.ErrOrStderr(), "Reusing %d files (%d bytes). Uploading %d bytes.\n", a.reused, a.saved, a.size)
+		}
 		result, err := c.publish(ctx, a, note)
 		if err != nil {
 			return err
@@ -68,6 +90,8 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 		}
 		return output.Result(sub.OutOrStdout(), cmdutil.OutputFormat(sub), result, "Active release %s\n", result.ID)
 	})
+	deploy.Long = "Publish a complete build directory or archive and wait for it to go live. Directories upload only changed files by default. An exact match keeps the current release and its single rollback. Files missing from the build are omitted from the new version. ZIP and tar.gz archives always upload in full."
+	deploy.Flags().BoolVar(&full, "full", false, "Upload every file in the build directory without checking the live version")
 	deploy.Flags().StringVar(&note, "note", "", "Version note (up to 200 characters)")
 	add("services", "List static hosting services", 0, services)
 	add("sites", "List sites on a hosting service", 0, sites)

@@ -4,11 +4,13 @@
 
 ### Added
 
+- `phctl static deploy dist` now uploads only changed files by default. Use `--full` to send every file. Compatible panels can accept archives up to 1,100 MiB.
 - Create websites with `phctl static add DOMAIN`. Account commands now infer the subscription when there is only one active subscription or a unique matching site. Explicit `--service` IDs still work.
+- Skip identical directory publishes when a complete inventory confirms a match. Keep the existing release ID and rollback even when the note changes.
 
 ### Changed
 
-- The local static publishing test now runs from the panel checkout. The CLI works as before.
+- The local static publishing test now runs from the panel checkout.
 
 ## v0.24.0
 

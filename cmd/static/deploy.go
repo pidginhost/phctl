@@ -23,11 +23,12 @@ type ticket struct {
 }
 
 type state struct {
-	ID      string   `json:"id" yaml:"id"`
-	State   string   `json:"state" yaml:"state"`
-	Skipped int      `json:"skipped,omitempty" yaml:"skipped,omitempty"`
-	Notices []string `json:"notices,omitempty" yaml:"notices,omitempty"`
-	Error   *struct {
+	Unchanged bool     `json:"unchanged,omitempty" yaml:"unchanged,omitempty"`
+	ID        string   `json:"id" yaml:"id"`
+	State     string   `json:"state" yaml:"state"`
+	Skipped   int      `json:"skipped,omitempty" yaml:"skipped,omitempty"`
+	Notices   []string `json:"notices,omitempty" yaml:"notices,omitempty"`
+	Error     *struct {
 		Code string `json:"code" yaml:"code"`
 		Line int    `json:"line" yaml:"line"`
 	} `json:"error,omitempty" yaml:"error,omitempty"`

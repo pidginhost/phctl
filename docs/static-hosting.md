@@ -1,8 +1,9 @@
 # Publish a static website
 
 Start with a built directory such as `dist/` or a ZIP or tar.gz archive.
-Choose a site where replacing the live version is intended. Publishing can
-prune older versions when space runs low. Keep your own copy.
+A site keeps its live version plus one rollback. A successful update keeps
+the version it replaced and retires older history. Rolling back swaps the
+two versions. Keep your own backup.
 
 ## Test publishing locally
 
@@ -69,6 +70,45 @@ the deployment ID from the upload error and check `releases`
 before retrying. The default timeout is 20 minutes. Use `--timeout 5m` to
 change it. To use a private CA, `--ca-file PATH` selects the PEM bundle
 trusted for both API and upload requests.
+
+## Directory deployments are incremental by default
+
+Build the **complete** site locally and run the same command for the first
+publish and later updates.
+
+```sh
+phctl static deploy dist --site docs.example.com
+```
+
+With a scoped CI token, use `--deploy-url "$DEPLOY_URL"` in place of
+`--site docs.example.com`. This works on a clean runner. A compatible server
+returns a file inventory for the current site. The first upload to an empty
+site is a full ZIP. Later uploads send changed files in full, plus small
+references to unchanged files at the same paths. Include `pidgin.toml` in
+every build that needs it. Renames upload the file again. Omitting a file
+removes it from the next version. Never point this command at a folder
+containing only your edits.
+
+If the complete file list, file contents and `pidgin.toml` match, phctl
+confirms the release is still live and keeps it. No upload ticket is opened
+and the rollback remains available. JSON output includes `"unchanged": true`
+and the existing release ID. A new note alone does not update that release.
+If the inventory is partial, phctl still publishes a version. This can
+happen with symlinks, filtered builds or a custom publish folder.
+
+When files are reused, the CLI reports their count and upload size on
+stderr in table mode.
+It still reads the local files, and the node checks their contents. A smaller
+transfer does not guarantee a smaller disk quota charge. Leave room for
+the incoming version and rollback. If another publish wins, check the live
+version before retrying. If the inventory is unavailable or invalid, phctl
+stops before uploading. To send a complete directory without fetching an
+inventory, run `phctl static deploy dist --site docs.example.com --full`.
+Prebuilt ZIP and tar.gz archives always upload in full.
+
+The default upload limit is 512 MiB. The operator can allow up to 1,100 MiB
+to accommodate an incompressible 1 GiB build plus ZIP overhead. Extracted
+size, file count and plan quota still apply to the complete build.
 
 ## What gets published
 

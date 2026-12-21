@@ -13,13 +13,16 @@ import (
 	"strings"
 )
 
-const maxArchive = 512 << 20
+const maxArchive = 1100 << 20
 
 type archive struct {
 	file      *os.File
 	temporary bool
 	size      int64
 	sum       string
+	reused    int
+	saved     int64
+	unchanged string
 }
 
 func (a *archive) close() {
@@ -63,7 +66,7 @@ type archiveWriter struct {
 
 func (w *archiveWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.remaining {
-		return 0, errors.New("compressed build exceeds 512 MiB")
+		return 0, errors.New("compressed build exceeds 1,100 MiB")
 	}
 	n, err := w.dst.Write(p)
 	w.remaining -= int64(n)
@@ -82,6 +85,10 @@ func checkInput(f *os.File, expected fs.FileInfo) error {
 }
 
 func prepare(ctx context.Context, path string) (*archive, error) {
+	return prepareBuild(ctx, path, nil)
+}
+
+func prepareBuild(ctx context.Context, path string, lookup func(context.Context) (*inventory, error)) (*archive, error) {
 	dirPath := directoryPath(path)
 	info, err := os.Lstat(dirPath)
 	if err != nil {
@@ -90,14 +97,28 @@ func prepare(ctx context.Context, path string) (*archive, error) {
 	a := &archive{}
 	switch {
 	case info.IsDir():
+		var inv *inventory
+		if lookup != nil {
+			inv, err = lookup(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
 		a.file, err = os.CreateTemp("", "phctl-static-*.zip")
 		if err != nil {
 			return nil, err
 		}
 		a.temporary = true
-		if err = pack(ctx, dirPath, info, a.file); err != nil {
+		if err = pack(ctx, dirPath, info, a.file, inv); err != nil {
 			a.close()
 			return nil, err
+		}
+		if inv != nil {
+			a.reused, a.saved = inv.reused, inv.saved
+			if inv.complete && inv.hasIndex && inv.matched == len(inv.known) {
+				a.unchanged = inv.Base
+				return a, nil
+			}
 		}
 	case info.Mode().IsRegular() && dirPath == path:
 		lower := strings.ToLower(path)
@@ -117,7 +138,7 @@ func prepare(ctx context.Context, path string) (*archive, error) {
 	}
 	a.size, err = a.file.Seek(0, io.SeekEnd)
 	if err == nil && (a.size < 1 || a.size > maxArchive) {
-		err = errors.New("archive must be nonempty and at most 512 MiB")
+		err = errors.New("archive must be nonempty and at most 1,100 MiB")
 	}
 	h := sha256.New()
 	if err == nil {
@@ -145,7 +166,7 @@ func sensitive(path string) bool {
 	return (strings.HasPrefix(name, ".") && name != ".well-known") || strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") || strings.HasSuffix(name, ".p12")
 }
 
-func pack(ctx context.Context, dir string, expected fs.FileInfo, dst *os.File) error {
+func pack(ctx context.Context, dir string, expected fs.FileInfo, dst *os.File, inv *inventory) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -162,7 +183,13 @@ func pack(ctx context.Context, dir string, expected fs.FileInfo, dst *os.File) e
 	if err != nil {
 		return err
 	}
-	zw := zip.NewWriter(&archiveWriter{dst: dst, remaining: maxArchive})
+	sink := &archiveWriter{dst: dst, remaining: maxArchive}
+	if inv != nil && inv.Base != "" {
+		if _, err = sink.Write([]byte("PHD1" + inv.Base)); err != nil {
+			return err
+		}
+	}
+	zw := zip.NewWriter(sink)
 	count := 0
 	var total int64
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
@@ -201,6 +228,13 @@ func pack(ctx context.Context, dir string, expected fs.FileInfo, dst *os.File) e
 		if err = checkInput(in, info); err != nil {
 			return err
 		}
+		matched, err := inv.reference(ctx, zw, path, in, info.Size())
+		if err != nil {
+			return err
+		}
+		if matched {
+			return checkInput(in, info)
+		}
 		out, err := zw.Create(path)
 		if err != nil {
 			return err
@@ -215,6 +249,9 @@ func pack(ctx context.Context, dir string, expected fs.FileInfo, dst *os.File) e
 	}
 	if count == 0 {
 		return errors.New("nothing to publish")
+	}
+	if inv != nil && count != inv.matched {
+		inv.complete = false
 	}
 	return zw.Close()
 }
