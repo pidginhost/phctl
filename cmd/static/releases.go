@@ -13,10 +13,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
+type hostingStatus struct {
+	State     string  `json:"state" yaml:"state"`
+	Reason    *string `json:"reason" yaml:"reason"`
+	CheckedAt *string `json:"checked_at" yaml:"checked_at"`
+}
+
+func (h *hostingStatus) columns() (string, string) {
+	if h == nil || h.State == "" {
+		return "unknown", "-"
+	}
+	if h.Reason == nil || *h.Reason == "" {
+		return h.State, "-"
+	}
+	return h.State, *h.Reason
+}
+
 type site struct {
-	Domain string `json:"domain" yaml:"domain"`
-	State  string `json:"state" yaml:"state"`
-	Live   string `json:"live_release" yaml:"live_release"`
+	Hosting *hostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
+	Domain  string         `json:"domain" yaml:"domain"`
+	State   string         `json:"state" yaml:"state"`
+	Live    string         `json:"live_release" yaml:"live_release"`
 }
 
 type release struct {
@@ -52,9 +69,10 @@ func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error 
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
-		output.PrintRow(tw, "DOMAIN", "STATE", "LIVE RELEASE")
+		output.PrintRow(tw, "DOMAIN", "PUBLICATION", "HOSTING", "REASON", "LIVE RELEASE")
 		for _, s := range rows {
-			output.PrintRow(tw, s.Domain, s.State, s.Live)
+			state, reason := s.Hosting.columns()
+			output.PrintRow(tw, s.Domain, s.State, state, reason, s.Live)
 		}
 		tw.Flush()
 	})
@@ -183,10 +201,11 @@ func (r release) running() bool {
 }
 
 type service struct {
-	ID       int64  `json:"id" yaml:"id"`
-	Type     string `json:"type" yaml:"type"`
-	Hostname string `json:"hostname" yaml:"hostname"`
-	Status   string `json:"status" yaml:"status"`
+	Hosting  *hostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
+	ID       int64          `json:"id" yaml:"id"`
+	Type     string         `json:"type" yaml:"type"`
+	Hostname string         `json:"hostname" yaml:"hostname"`
+	Status   string         `json:"status" yaml:"status"`
 }
 
 func (c target) subscriptions(ctx context.Context) ([]service, error) {
@@ -221,9 +240,10 @@ func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
-		output.PrintRow(tw, "ID", "LABEL", "STATUS")
+		output.PrintRow(tw, "ID", "LABEL", "BILLING", "HOSTING", "REASON")
 		for _, row := range rows {
-			output.PrintRow(tw, row.ID, row.Hostname, row.Status)
+			state, reason := row.Hosting.columns()
+			output.PrintRow(tw, row.ID, row.Hostname, row.Status, state, reason)
 		}
 		tw.Flush()
 	})
