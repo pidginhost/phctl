@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show hosting status and the reason for a pause separately from billing and publication in `static services` and `static sites`.
+
 ## v0.25.0
 
 ### Added
