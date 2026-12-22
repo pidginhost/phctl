@@ -215,3 +215,28 @@ func TestActivationDidNotSwitch(t *testing.T) {
 		t.Fatalf("expected unchanged release, got %q, %v", out, err)
 	}
 }
+
+func TestHostingAvailability(t *testing.T) {
+	for _, tc := range []struct{ extra, want string }{
+		{`,"hosting":{"state":"suspended","reason":"bandwidth"}`, "suspended"},
+		{`,"hosting":{"state":"active","reason":null}`, "active"},
+		{"", "unknown"},
+	} {
+		s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"results":[{"type":"static","id":7,"hostname":"pilot","status":"active","domain":"example.test","state":"live"%s}]}`, tc.extra)
+		}))
+		for _, args := range [][]string{{"services"}, {"sites", "--service", "7"}} {
+			out, err := run(t, s, append(args, "-o", "table")...)
+			if err != nil || !strings.Contains(out, "HOSTING") || !strings.Contains(out, tc.want) || (tc.want == "suspended" && !strings.Contains(out, "bandwidth")) {
+				t.Errorf("%v: %q %v", args, out, err)
+			}
+			if tc.want == "suspended" {
+				out, err = run(t, s, args...)
+				if err != nil || !strings.Contains(out, "bandwidth") || !strings.Contains(out, "suspended") {
+					t.Errorf("json %s %v", out, err)
+				}
+			}
+		}
+		s.Close()
+	}
+}

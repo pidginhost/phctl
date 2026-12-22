@@ -54,6 +54,14 @@ A subscription can start empty. If `add` requests a DNS TXT record, publish
 the exact name and value shown and repeat the same command after propagation.
 Connect the site's address using the DNS information in your hosting panel.
 
+In `phctl static services`, **Billing** describes your subscription. In
+`phctl static sites`, **Publication** describes the deployed version. Check
+**Hosting** in either list to see whether the account is paused. For example,
+`suspended` with reason `bandwidth` means the traffic limit has been reached.
+The live version stays in place. If the current account state cannot be
+confirmed, the table shows `unknown`. On supported servers, JSON and YAML
+include `hosting.state`, `hosting.reason` and `hosting.checked_at`.
+
 For multiple active subscriptions, use `phctl static services` to get the IDs.
 Specify `--service 42` when listing or adding sites. For an existing site,
 phctl matches its primary domain across subscriptions. If any list is
