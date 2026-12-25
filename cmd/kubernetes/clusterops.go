@@ -111,18 +111,8 @@ var clusterUpdateCmd = &cobra.Command{
 				return fmt.Errorf("removing every feature is not supported by the API client; " +
 					"pass the features the cluster should keep instead")
 			}
-			seenFeatures := make(map[pidginhost.FeaturesEnum]struct{}, len(clusterUpdateFeatures))
-			for _, name := range clusterUpdateFeatures {
-				feature, err := pidginhost.NewFeaturesEnumFromValue(name)
-				if err != nil {
-					return fmt.Errorf("invalid --features entry %q: must be one of %s",
-						name, featureNames())
-				}
-				if _, duplicate := seenFeatures[*feature]; duplicate {
-					return fmt.Errorf("duplicate --features entry %q: features form a set", name)
-				}
-				seenFeatures[*feature] = struct{}{}
-				wantFeatures = append(wantFeatures, *feature)
+			if wantFeatures, err = parseFeatures(clusterUpdateFeatures); err != nil {
+				return err
 			}
 			body.Features = wantFeatures
 		}
@@ -165,6 +155,24 @@ var clusterUpdateCmd = &cobra.Command{
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), cluster,
 			"Cluster %d updated.\n", cluster.Id)
 	},
+}
+
+// parseFeatures validates a --features list.
+func parseFeatures(names []string) ([]pidginhost.FeaturesEnum, error) {
+	var features []pidginhost.FeaturesEnum
+	seen := make(map[pidginhost.FeaturesEnum]struct{}, len(names))
+	for _, name := range names {
+		feature, err := pidginhost.NewFeaturesEnumFromValue(name)
+		if err != nil {
+			return nil, fmt.Errorf("invalid --features entry %q: must be one of %s", name, featureNames())
+		}
+		if _, duplicate := seen[*feature]; duplicate {
+			return nil, fmt.Errorf("duplicate --features entry %q: features form a set", name)
+		}
+		seen[*feature] = struct{}{}
+		features = append(features, *feature)
+	}
+	return features, nil
 }
 
 // sameFeatures compares two feature sets ignoring order.
@@ -225,24 +233,43 @@ var clusterEligibleVMsCmd = &cobra.Command{
 	},
 }
 
+var (
+	toggleVMAccessEnabled bool
+	// Captured in init, like clusterUpdateFlagSet.
+	toggleVMAccessFlagSet *pflag.FlagSet
+)
+
 var clusterToggleVMAccessCmd = &cobra.Command{
 	Use:   "toggle-vm-access <cluster-id>",
 	Short: "Turn cloud VM access to the cluster network on or off",
 	Long: "Turn cloud VM access on or off for a cluster.\n\n" +
-		"This flips the current setting rather than setting it, so running it\n" +
-		"twice returns to where you started. The response reports the state the\n" +
-		"cluster ended up in.",
+		"Without --enabled this flips the current setting rather than setting it,\n" +
+		"so running it twice returns to where you started. In a script, pass\n" +
+		"--enabled or --enabled=false to set the state. The response reports the\n" +
+		"state the cluster ended up in.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		verb := "Flip"
+		// Always send an object: the API fails on the JSON null the SDK sends
+		// for an omitted request.
+		var body pidginhost.ToggleCloudVMAccessRequest
+		if toggleVMAccessFlagSet.Changed("enabled") {
+			verb = "Disable"
+			if toggleVMAccessEnabled {
+				verb = "Enable"
+			}
+			body.SetEnabled(toggleVMAccessEnabled)
+		}
 		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
-			fmt.Sprintf("Flip cloud VM access on cluster %s?", args[0])) {
+			fmt.Sprintf("%s cloud VM access on cluster %s?", verb, args[0])) {
 			return nil
 		}
 		c, err := newClient()
 		if err != nil {
 			return err
 		}
-		resp, _, err := c.KubernetesAPI.KubernetesClustersToggleCloudVmAccessCreate(cmd.Context(), args[0]).Execute()
+		resp, _, err := c.KubernetesAPI.KubernetesClustersToggleCloudVmAccessCreate(cmd.Context(), args[0]).
+			ToggleCloudVMAccessRequest(body).Execute()
 		if err != nil {
 			return cmdutil.APIError("toggling cloud VM access", err)
 		}
@@ -252,6 +279,10 @@ var clusterToggleVMAccessCmd = &cobra.Command{
 		state := "disabled"
 		if resp.Enabled {
 			state = "enabled"
+		}
+		if body.Enabled != nil && resp.Enabled != *body.Enabled {
+			return fmt.Errorf("toggling cloud VM access on cluster %s: asked for enabled=%t, access is %s",
+				args[0], *body.Enabled, state)
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
 			"Cloud VM access is now %s on cluster %s.\n", state, args[0])
@@ -308,13 +339,17 @@ var poolGetCmd = &cobra.Command{
 	},
 }
 
-var poolResizeSize int32
+var (
+	poolResizeSize           int32
+	poolResizeAcceptDataLoss bool
+)
 
 var poolResizeCmd = &cobra.Command{
 	Use:   "resize <cluster-id> <pool-id>",
 	Short: "Change the number of nodes in a resource pool",
 	Long: "Change the number of nodes in a resource pool.\n\n" +
 		"Growing a pool provisions billable VMs and shrinking one destroys them.\n" +
+		"Shrinking needs --accept-local-data-loss.\n" +
 		"The work runs asynchronously, so the pool still reports its previous size\n" +
 		"when the command returns; follow it with 'phctl kubernetes pool get'.",
 	Args: cobra.ExactArgs(2),
@@ -332,9 +367,12 @@ var poolResizeCmd = &cobra.Command{
 		if poolResizeSize < 1 {
 			return fmt.Errorf("--size must be at least 1, got %d", poolResizeSize)
 		}
-		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
-			fmt.Sprintf("Resize pool %d on cluster %d to %d node(s)? This changes what it costs.",
-				poolID, clusterID, poolResizeSize)) {
+		question := fmt.Sprintf("Resize pool %d on cluster %d to %d node(s)? This changes what it costs.",
+			poolID, clusterID, poolResizeSize)
+		if poolResizeAcceptDataLoss {
+			question += " Nodes it removes are drained, and data kept on them is destroyed."
+		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), question) {
 			return nil
 		}
 		c, err := newClient()
@@ -343,6 +381,9 @@ var poolResizeCmd = &cobra.Command{
 		}
 		body := *pidginhost.NewPatchedResourcePoolRequest()
 		body.NewSize = pidginhost.PtrInt32(poolResizeSize)
+		if poolResizeAcceptDataLoss {
+			body.SetLocalDataLossAccepted(true)
+		}
 		pool, _, err := c.KubernetesAPI.KubernetesClustersResourcePoolsPartialUpdate(cmd.Context(), clusterID, args[1]).
 			PatchedResourcePoolRequest(body).Execute()
 		if err != nil {
@@ -534,6 +575,8 @@ func init() {
 	}
 
 	poolResizeCmd.Flags().Int32Var(&poolResizeSize, "size", 0, "Number of nodes the pool should have (required)")
+	poolResizeCmd.Flags().BoolVar(&poolResizeAcceptDataLoss, "accept-local-data-loss", false,
+		"Accept that data stored on the nodes a downsize removes is destroyed")
 	if err := poolResizeCmd.MarkFlagRequired("size"); err != nil {
 		panic(err)
 	}
@@ -544,6 +587,10 @@ func init() {
 		"Comma-separated feature set the cluster should have; replaces the current set")
 
 	clusterUpdateFlagSet = clusterUpdateCmd.Flags()
+
+	toggleVMAccessFlagSet = clusterToggleVMAccessCmd.Flags()
+	toggleVMAccessFlagSet.BoolVar(&toggleVMAccessEnabled, "enabled", false,
+		"Set access on, or off with --enabled=false, instead of flipping it")
 
 	clusterCmd.AddCommand(clusterUpdateCmd)
 	clusterCmd.AddCommand(clusterUpgradeFeatureCmd)

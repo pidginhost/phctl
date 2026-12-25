@@ -8,6 +8,7 @@ import (
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/pidginhost/phctl/internal/client"
 	"github.com/pidginhost/phctl/internal/cmdutil"
@@ -84,12 +85,23 @@ var (
 	clusterCreateVersion string
 	clusterCreateWait    bool
 	clusterCreateTimeout time.Duration
+
+	clusterCreateFeatures   []string
+	clusterCreateGatewayAPI bool
+	clusterCreateDualStack  bool
+	clusterCreateGeneration string
+	// Captured in init, like clusterUpdateFlagSet.
+	clusterCreateFlagSet *pflag.FlagSet
 )
 
 var clusterCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a Kubernetes cluster",
 	RunE: func(cmd *cobra.Command, args []string) error {
+		features, err := parseFeatures(clusterCreateFeatures)
+		if err != nil {
+			return err
+		}
 		c, err := newClient()
 		if err != nil {
 			return err
@@ -111,6 +123,16 @@ var clusterCreateCmd = &cobra.Command{
 		if clusterCreateVersion != "" {
 			v := pidginhost.KubeVersionEnum(clusterCreateVersion)
 			body.KubeVersion = &v
+		}
+		body.Features = features
+		if clusterCreateFlagSet.Changed("enable-gateway-api") {
+			body.EnableGatewayApi = &clusterCreateGatewayAPI
+		}
+		if clusterCreateDualStack {
+			body.DualStack = &clusterCreateDualStack
+		}
+		if clusterCreateGeneration != "" {
+			body.Generation = &clusterCreateGeneration
 		}
 
 		resp, _, err := c.KubernetesAPI.KubernetesClustersCreate(cmd.Context()).ClusterAddRequest(body).Execute()
@@ -468,6 +490,8 @@ var (
 	poolCreateSize    int32
 	poolCreateWait    bool
 	poolCreateTimeout time.Duration
+
+	poolCreateGeneration string
 )
 
 var poolCreateCmd = &cobra.Command{
@@ -484,6 +508,9 @@ var poolCreateCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewResourcePoolAddRequest(poolCreatePkg, poolCreateSize)
+		if poolCreateGeneration != "" {
+			body.Generation = &poolCreateGeneration
+		}
 		resp, _, err := c.KubernetesAPI.KubernetesClustersResourcePoolsCreate(cmd.Context(), id).ResourcePoolAddRequest(body).Execute()
 		if err != nil {
 			return cmdutil.APIError("creating pool", err)
@@ -655,6 +682,11 @@ func init() {
 	clusterCreateCmd.Flags().StringVar(&clusterCreateVersion, "kube-version", "", "Kubernetes version")
 	clusterCreateCmd.Flags().BoolVar(&clusterCreateWait, "wait", false, "Wait for the cluster to become active")
 	clusterCreateCmd.Flags().DurationVar(&clusterCreateTimeout, "wait-timeout", defaultWaitTimeout, "Timeout for --wait")
+	clusterCreateFlagSet = clusterCreateCmd.Flags()
+	clusterCreateFlagSet.StringSliceVar(&clusterCreateFeatures, "features", nil, "Comma-separated features to install: "+featureNames())
+	clusterCreateFlagSet.BoolVar(&clusterCreateGatewayAPI, "enable-gateway-api", false, "Ask for the Gateway API (the API default applies when omitted)")
+	clusterCreateFlagSet.BoolVar(&clusterCreateDualStack, "dual-stack", false, "Enable IPv6 next to IPv4; cannot be changed later")
+	clusterCreateFlagSet.StringVar(&clusterCreateGeneration, "generation", "", "Hardware generation slug (the API default applies when omitted)")
 	clusterCreateCmd.MarkFlagRequired("type")
 	clusterCreateCmd.MarkFlagRequired("package")
 
@@ -677,6 +709,7 @@ func init() {
 	poolCreateCmd.Flags().Int32Var(&poolCreateSize, "size", 0, "Pool size (required)")
 	poolCreateCmd.Flags().BoolVar(&poolCreateWait, "wait", false, "Wait for the cluster to become active after pool creation")
 	poolCreateCmd.Flags().DurationVar(&poolCreateTimeout, "wait-timeout", defaultWaitTimeout, "Timeout for --wait")
+	poolCreateCmd.Flags().StringVar(&poolCreateGeneration, "generation", "", "Hardware generation slug (the API default applies when omitted)")
 	poolCreateCmd.MarkFlagRequired("package")
 	poolCreateCmd.MarkFlagRequired("size")
 

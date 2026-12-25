@@ -22,6 +22,10 @@
 - `domain tld get` and `domain tld catalog` show prices and rules, and `domain list --status-group` filters by status.
 - `static` manages a site: its settings, extra names, old releases, CI tokens and removal.
 - `hosting service usage` and `hosting service upgrade-options` show resource usage and larger plans.
+- `kubernetes node reboot` restarts a node after draining it, and `node operation` lists, cancels and retries node work.
+- `kubernetes cluster encryption` turns WireGuard encryption on or off and shows which workloads need a restart.
+- `kubernetes cluster upgrade-lb` and `lb-reimage` upgrade or replace the load balancer after showing the plan.
+- `kubernetes cluster create` takes features, dual stack and a hardware generation, and `pool removal` shows how a pool removal is going.
 
 ### Fixed
 
@@ -29,6 +33,7 @@
 - `domain renew` no longer reports an error after a successful, paid renewal.
 - `domain transfer` no longer reports an error after an accepted transfer.
 - `domain create` works again. It now needs `--registrant-id` with a saved registrant and `--nameservers`.
+- `kubernetes cluster toggle-vm-access` works again, and `--enabled` sets the state instead of flipping it.
 
 ## v0.25.1
 
