@@ -229,12 +229,23 @@ var apiTokenCreateCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewAPITokenCreateRequest(apiTokenCreateName)
-		resp, _, err := c.AccountAPI.AccountApiTokensCreate(cmd.Context()).APITokenCreateRequest(body).Execute()
+		if scope := cmdutil.GivenString(cmd.Flags(), "scope"); scope != nil {
+			body.SetScope(pidginhost.ScopeEnum(*scope))
+		}
+		resp, httpResp, err := c.AccountAPI.AccountApiTokensCreate(cmd.Context()).APITokenCreateRequest(body).Execute()
 		if err != nil {
+			// A 2xx body carries the new token, so a decode failure must not quote it.
+			if httpResp != nil && httpResp.StatusCode < 300 {
+				return cmdutil.APIErrorRedacted("creating API token", err)
+			}
 			return cmdutil.APIError("creating API token", err)
 		}
 		if resp == nil {
 			return fmt.Errorf("creating API token: server returned no token")
+		}
+		if body.Scope != nil && resp.GetScope() != *body.Scope {
+			return fmt.Errorf("creating API token: asked for scope %s, server created scope %q; delete token %d",
+				*body.Scope, resp.GetScope(), resp.Id)
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
 			"API token created (Name: %s)\nToken: %s\nSave this token — it will not be shown again.\n",
@@ -315,6 +326,7 @@ func init() {
 	sshKeyCmd.AddCommand(sshKeyDeleteCmd)
 
 	apiTokenCreateCmd.Flags().StringVar(&apiTokenCreateName, "name", "", "Token name (required)")
+	apiTokenCreateCmd.Flags().String("scope", "", "Token scope: read_only or read_write (default read_write)")
 	apiTokenCreateCmd.MarkFlagRequired("name")
 
 	apiTokenCmd.AddCommand(apiTokenListCmd)

@@ -11,6 +11,14 @@
 - `compute volume update` renames, moves or grows a volume, and `volume list --server` shows the volumes of one server.
 - `compute firewall rename`, `firewall rule get` and `firewall rule update` change rule sets in place, and `network update` sets a private network gateway.
 - Gateway port forwards can keep the client address with `--preserve-client-ip`.
+- `account company` gets, creates, updates and deletes companies, `account profile update` changes your details, and `account dashboard` shows an overview.
+- `account ssh-key get` and `rename` work on one key, and `account api-token create --scope read_only` makes a read-only token.
+- `billing invoice pdf` downloads an invoice, and `billing funds notification-settings` sets the low-balance warning.
+- `billing service change-billing-cycle` and `change-company` change how often a service is billed and who is invoiced.
+
+### Fixed
+
+- `billing service list` and `billing service get` no longer fail on accounts that have services.
 
 ## v0.25.1
 
