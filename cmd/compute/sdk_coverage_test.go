@@ -18,7 +18,7 @@ const (
 	ruleSetJSON    = `{"id":9,"name":"web","status":"validated","rules":[],"read_only":false}`
 	generationJSON = `{"slug":"compute-optimized","name":"Compute","description":"Fast","cpu_label":"CPU","price_multiplier":"1.50","is_default":false,"icon_class":"","free_tier_eligible":false,"dedicated_cpu":true}`
 	monitoringJSON = `{"enabled":true,"cpu_percent":80,"ram_percent":null,"net_out_mbps":500}`
-	privateNetJSON = `{"id":7,"slug":"10.0.0.0/24","address":"10.0.0.0/24","gateway":"10.0.0.1","provisioned":true,"servers":[],"billing":null}`
+	privateNetJSON = `{"id":7,"slug":"192.0.2.0/24","address":"192.0.2.0/24","gateway":"192.0.2.1","provisioned":true,"servers":[],"billing":null}`
 	grownVolume    = `{"id":9,"alias":"data","project":"demo","size":40,"product":"fast-storage","attached":true,"server":"web1","status":"active","billing":null}`
 	trafficJSON    = `{"year":2026,"month":12,"as_of":"2026-12-24","status":"complete","bytes_in":1000000000000,"bytes_out":2500000000001,"bytes_total":3500000000001,"included_tb":2,"used_units":4,"used_tb":"3.500001","billable_bytes":3500000000001,"billable_units":4,"billable_tb":"3.500001","billable_from":null,"charged_tb":2,"charged_amount":"2.0000","price_per_tb":"1.0000","currency":"EUR","unit_bytes":1000000000000,"remaining_bytes":0,"last_sample_at":"2026-12-25","daily":[{"date":"2026-12-24","bytes_in":1000000000000,"bytes_out":2500000000001,"bytes_total":3500000000001,"status":"complete"}]}`
 )
@@ -151,12 +151,12 @@ func TestWriteCommands(t *testing.T) {
 		{"clear a rule's port", "firewall rule update", []string{"9", "3"}, map[string]string{"sport": ""},
 			"PATCH /api/cloud/firewall-rules-set/9/rules/3/", `{"sport":""}`, ruleJSON, "every server",
 			strings.Replace(ruleJSON, `"sport":""`, `"sport":"80"`, 1)},
-		{"set a network gateway", "network update", []string{"7"}, map[string]string{"gateway": "10.0.0.1"},
-			"PATCH /api/cloud/private-networks/7/", `{"gateway":"10.0.0.1"}`, privateNetJSON, "10.0.0.1",
-			strings.Replace(privateNetJSON, "10.0.0.1", "10.0.0.2", 1)},
+		{"set a network gateway", "network update", []string{"7"}, map[string]string{"gateway": "192.0.2.1"},
+			"PATCH /api/cloud/private-networks/7/", `{"gateway":"192.0.2.1"}`, privateNetJSON, "192.0.2.1",
+			strings.Replace(privateNetJSON, "192.0.2.1", "192.0.2.2", 1)},
 		{"clear a network gateway", "network update", []string{"7"}, map[string]string{"clear-gateway": "true"},
 			"PATCH /api/cloud/private-networks/7/", `{"gateway":null}`,
-			strings.Replace(privateNetJSON, `"10.0.0.1"`, "null", 1), "Remove the gateway", privateNetJSON},
+			strings.Replace(privateNetJSON, `"192.0.2.1"`, "null", 1), "Remove the gateway", privateNetJSON},
 		{"set monitoring", "server monitoring set", []string{"42"},
 			map[string]string{"enabled": "true", "cpu-percent": "80", "clear-ram-percent": "true"},
 			"PUT /api/cloud/servers/42/monitoring/", `{"cpu_percent":80,"enabled":true,"ram_percent":null}`, monitoringJSON, "",
@@ -191,8 +191,8 @@ func TestWriteCommands(t *testing.T) {
 			`{"id":8,"hostnames":[],"path_prefix":"/","pool":2,"redirect_https":true,"enabled":true,"changed_revision":7,"pending":false}`},
 		{"forward keeps the client address", "gateway port-forward update", []string{"5", "4"}, map[string]string{"preserve-client-ip": "true"},
 			"PATCH /api/cloud/gateways/5/port-forwards/4/", `{"preserve_client_ip":true}`,
-			`{"id":4,"protocol":"tcp","public_ports":{"start":80,"end":80},"allowed_sources":[],"target":{"network":3,"address":"10.0.0.5","port_start":80},"preserve_client_ip":true,"enabled":true,"comment":"","changed_revision":7,"pending":false}`, "",
-			`{"id":4,"protocol":"tcp","public_ports":{"start":80,"end":80},"allowed_sources":[],"target":{"network":3,"address":"10.0.0.5","port_start":80},"preserve_client_ip":false,"enabled":true,"comment":"","changed_revision":7,"pending":false}`},
+			`{"id":4,"protocol":"tcp","public_ports":{"start":80,"end":80},"allowed_sources":[],"target":{"network":3,"address":"192.0.2.5","port_start":80},"preserve_client_ip":true,"enabled":true,"comment":"","changed_revision":7,"pending":false}`, "",
+			`{"id":4,"protocol":"tcp","public_ports":{"start":80,"end":80},"allowed_sources":[],"target":{"network":3,"address":"192.0.2.5","port_start":80},"preserve_client_ip":false,"enabled":true,"comment":"","changed_revision":7,"pending":false}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := command(t, tc.cmd)
@@ -249,7 +249,7 @@ func TestCommandsRejectBadInputBeforeTheAPI(t *testing.T) {
 		{"empty server update", "server update", []string{"42"}, nil, "", true, "nothing to update"},
 		{"empty network update", "network update", []string{"7"}, nil, "", true, "--gateway"},
 		{"empty gateway", "network update", []string{"7"}, map[string]string{"gateway": ""}, "", true, "--gateway"},
-		{"gateway set and cleared", "network update", []string{"7"}, map[string]string{"gateway": "10.0.0.1", "clear-gateway": "true"}, "", true, "--clear-gateway"},
+		{"gateway set and cleared", "network update", []string{"7"}, map[string]string{"gateway": "192.0.2.1", "clear-gateway": "true"}, "", true, "--clear-gateway"},
 		{"monitoring without a state", "server monitoring set", []string{"42"}, map[string]string{"cpu-percent": "80"}, "", true, "--enabled"},
 		{"threshold set and cleared", "server monitoring set", []string{"42"},
 			map[string]string{"enabled": "true", "cpu-percent": "80", "clear-cpu-percent": "true"}, "", true, "--clear-cpu-percent"},
