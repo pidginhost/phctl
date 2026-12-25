@@ -26,6 +26,8 @@
 - `kubernetes cluster encryption` turns WireGuard encryption on or off and shows which workloads need a restart.
 - `kubernetes cluster upgrade-lb` and `lb-reimage` upgrade or replace the load balancer after showing the plan.
 - `kubernetes cluster create` takes features, dual stack and a hardware generation, and `pool removal` shows how a pool removal is going.
+- `email` manages email services, sending domains, credentials, inbound routes, sandbox addresses and suppressions, and shows messages and statistics.
+- `email send` sends a message with attachments. It needs an email API key in `PIDGINHOST_EMAIL_API_KEY`.
 
 ### Fixed
 

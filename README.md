@@ -111,6 +111,7 @@ narration stay human-readable; progress goes to stderr, so stdout under
 | `phctl context` | | Saved connections, for several accounts |
 | `phctl account` | | Profile, SSH keys, companies, API tokens, email history |
 | `phctl compute` | `c` | Servers, volumes, firewalls, IPs, networks, gateways, snapshots |
+| `phctl email` | | Email sending: services, domains, credentials, routes, suppressions, send |
 | `phctl domain` | `dns` | Domains, TLDs, registrants, nameservers, transfers |
 | `phctl kubernetes` | `k8s` | Clusters, pools, nodes, LB firewall, port forwards, HTTP/TCP/UDP routes |
 | `phctl storage` | | S3 buckets: quota, visibility, credentials |
@@ -194,6 +195,18 @@ phctl k8s lb-firewall create 42 --direction in --action ACCEPT --protocol tcp --
 phctl k8s lb-firewall update 42 5 --dport 8443 # sends only the flags you pass
 phctl k8s lb-firewall delete 42 5
 
+# Load balancer upgrade: shows the plan, asks, then applies it
+phctl k8s cluster upgrade-lb 42 --dry-run
+phctl k8s cluster upgrade-lb 42
+
+# WireGuard encryption of cluster traffic (workloads must be restarted afterwards)
+phctl k8s cluster encryption show 42
+phctl k8s cluster encryption enable 42 --acknowledge-workload-restart
+
+# Reboot one node, and follow or retry a blocked drain
+phctl k8s node reboot 42 3 11 --accept-local-data-loss
+phctl k8s node operation list 42
+
 # Gateway routes
 phctl k8s http-route get 42 4
 phctl k8s http-route update 42 4 --path-prefix /api   # partial: omitted fields keep their value
@@ -201,7 +214,9 @@ phctl k8s tcp-route create 42 --name pg --port 5432 \
   --backend pg-svc --backend-port 5432 --backend-namespace database
 
 # Domain management
-phctl domain create example.ro --years 1
+phctl domain registrant list                  # the saved contacts to register with
+phctl domain create example.ro --years 1 --registrant-id 12 \
+  --nameservers ns1.example.com,ns2.example.com
 phctl domain check example.ro
 
 # Server operations
@@ -216,6 +231,10 @@ phctl compute server retry-provision 42
 phctl compute server public-interface get 42
 phctl compute server public-interface set 42 --firewall web --policy-in DROP
 phctl compute server public-interface delete 42
+
+# Email alerts: thresholds are optional, --clear-cpu-percent removes one
+phctl compute server monitoring set 42 --enabled --cpu-percent 90
+phctl compute server monitoring events 42
 
 # Reverse DNS on a standalone IP
 phctl compute ipv6 reverse-dns 9 --hostname host.example.com
@@ -235,6 +254,13 @@ phctl storage bucket credentials rotate 7
 # Billing
 phctl billing funds balance
 phctl billing invoice list
+phctl billing invoice pdf 42 --file invoice.pdf
+
+# Email. Sending uses a key of the email service, not your account token.
+phctl email domain list
+phctl email api-credential create --service 5 --label ci   # prints the key once
+export PIDGINHOST_EMAIL_API_KEY=your-email-key
+phctl email send --from news@example.com --to you@example.com --subject "Hello" --text "Hi"
 
 # Support tickets
 phctl support ticket create --subject "Help" --department 1 --message "Issue..."
