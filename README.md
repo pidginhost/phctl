@@ -118,7 +118,7 @@ narration stay human-readable; progress goes to stderr, so stdout under
 | `phctl billing` | `bill` | Funds, deposits, invoices, services, subscriptions |
 | `phctl dedicated` | `ded` | Dedicated servers |
 | `phctl freedns` | `fdns` | FreeDNS domains and records |
-| `phctl hosting` | `host` | Web hosting services |
+| `phctl hosting` | `host` | Web and static hosting services |
 | `phctl static` | | [Publish a static site, inspect releases and roll back](docs/static-hosting.md) |
 | `phctl support` | | Support tickets and departments |
 | `phctl update` | | Self-update to latest version |
@@ -148,6 +148,11 @@ phctl compute server detach-ipv6 123
 
 # Change a server's package (restarts the server; asks first unless -f)
 phctl compute server resize 123 --package cloudv-2
+
+# Choose a dedicated CPU generation. The move is permanent and changes the price.
+# A running server restarts once after the move. A stopped server stays stopped.
+phctl compute generation list
+phctl compute server modify-generation 123 --generation GENERATION_SLUG
 
 # List volume products and choose a slug for PRODUCT_SLUG below
 phctl compute volume products
@@ -222,6 +227,12 @@ phctl domain check example.ro
 phctl domain renew example.ro --years 2 -o json
 # If registration or renewal is uncertain, check the domain before retrying.
 phctl domain get example.ro
+
+# Hosting lists web services by default. Use --type all to include static services.
+# Static services show billing and hosting separately, including any reason for a pause.
+phctl hosting service list --type all
+phctl hosting service list --type static
+phctl hosting service get 7
 
 # Server operations
 phctl compute server usage 42

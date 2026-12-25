@@ -15,7 +15,7 @@ import (
 var Cmd = &cobra.Command{
 	Use:     "hosting",
 	Aliases: []string{"host"},
-	Short:   "Manage web hosting services",
+	Short:   "Manage web and static hosting services",
 	Args:    cobra.NoArgs,
 }
 
@@ -30,7 +30,8 @@ var serviceListCmd = &cobra.Command{
 	Short: "List hosting services",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var filter string
-		if kind := cmdutil.GivenString(cmd.Flags(), "type"); kind != nil {
+		kind := cmdutil.GivenString(cmd.Flags(), "type")
+		if kind != nil {
 			if *kind != "web" && *kind != "static" && *kind != "all" {
 				return fmt.Errorf("--type must be web, static or all")
 			}
@@ -38,20 +39,47 @@ var serviceListCmd = &cobra.Command{
 		}
 		services, err := cmdutil.FetchAll(func(page int32) ([]client.RawHostingService, bool, error) {
 			var resp client.PaginatedResponse[client.RawHostingService]
-			err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/hosting/hosting/?page=%d%s", page, filter), &resp)
-			return resp.Results, resp.Next != nil, err
+			if err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/hosting/hosting/?page=%d%s", page, filter), &resp); err != nil {
+				return nil, false, err
+			}
+			if resp.Results == nil {
+				return nil, false, fmt.Errorf("server returned no service list on page %d", page)
+			}
+			for _, s := range resp.Results {
+				if s.Id <= 0 {
+					return nil, false, fmt.Errorf("invalid service ID on page %d", page)
+				}
+				if kind != nil && (s.Type == "" || (*kind != "all" && s.Type != *kind)) {
+					return nil, false, fmt.Errorf("server did not honor --type %s on page %d", *kind, page)
+				}
+			}
+			return resp.Results, resp.Next != nil, nil
 		})
 		if err != nil {
 			return cmdutil.APIError("listing hosting services", err)
 		}
+		if services == nil {
+			services = []client.RawHostingService{}
+		}
 		format := cmdutil.OutputFormat(cmd)
 		return output.Print(cmd.OutOrStdout(), format, services, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
-			output.PrintRow(tw, "ID", "HOSTNAME", "PACKAGE", "STATUS", "USERNAME")
-			for _, s := range services {
-				output.PrintRow(tw, s.Id, s.Hostname, s.PackageName, s.Status, s.Username)
+			defer tw.Flush()
+			if kind == nil || *kind == "web" {
+				output.PrintRow(tw, "ID", "HOSTNAME", "PACKAGE", "STATUS", "USERNAME")
+				for _, s := range services {
+					output.PrintRow(tw, s.Id, s.Hostname, s.PackageName, s.Status, s.Username)
+				}
+				return
 			}
-			tw.Flush()
+			output.PrintRow(tw, "ID", "TYPE", "PANEL", "HOSTNAME", "PACKAGE", "BILLING", "HOSTING", "REASON", "USERNAME")
+			for _, s := range services {
+				state, reason := "-", "-"
+				if s.Type == "static" {
+					state, reason = s.Hosting.Columns()
+				}
+				output.PrintRow(tw, s.Id, s.Type, s.Panel, s.Hostname, s.PackageName, s.Status, state, reason, s.Username)
+			}
 		})
 	},
 }
@@ -61,9 +89,16 @@ var serviceGetCmd = &cobra.Command{
 	Short: "Get hosting service details",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var s client.RawHostingService
-		if err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/hosting/hosting/%s/", args[0]), &s); err != nil {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		var s *client.RawHostingService
+		if err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/hosting/hosting/%d/", id), &s); err != nil {
 			return cmdutil.APIError("getting hosting service", err)
+		}
+		if s == nil || s.Id <= 0 || s.Id != id {
+			return fmt.Errorf("getting hosting service: server did not return service %d", id)
 		}
 		format := cmdutil.OutputFormat(cmd)
 		return output.Print(cmd.OutOrStdout(), format, s, func(w io.Writer) {
@@ -73,7 +108,14 @@ var serviceGetCmd = &cobra.Command{
 			output.PrintRow(tw, "Panel:", s.Panel)
 			output.PrintRow(tw, "Hostname:", s.Hostname)
 			output.PrintRow(tw, "Package:", s.PackageName)
-			output.PrintRow(tw, "Status:", s.Status)
+			if s.Type == "static" {
+				state, reason := s.Hosting.Columns()
+				output.PrintRow(tw, "Billing status:", s.Status)
+				output.PrintRow(tw, "Hosting:", state)
+				output.PrintRow(tw, "Reason:", reason)
+			} else {
+				output.PrintRow(tw, "Status:", s.Status)
+			}
 			output.PrintRow(tw, "Username:", s.Username)
 			output.PrintRow(tw, "Node URL:", s.NodeUrl)
 			output.PrintRow(tw, "Price:", s.Price)

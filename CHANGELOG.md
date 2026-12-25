@@ -28,12 +28,13 @@
 - `kubernetes cluster create` takes features, dual stack and a hardware generation, and `pool removal` shows how a pool removal is going.
 - `email` manages email services, sending domains, credentials, inbound routes, sandbox addresses and suppressions, and shows messages and statistics.
 - `email send` sends a message with attachments. It needs an email API key in `PIDGINHOST_EMAIL_API_KEY`.
-- `compute server modify-generation` moves a server from shared to dedicated vCPUs. This cannot be reversed.
-- `hosting service list --type` also lists static hosting services.
-- `freedns domain deactivate` shows the warning when one applies.
+- `compute server modify-generation` permanently moves a server to dedicated vCPUs and restarts it only if it was running.
+- `hosting service list --type` includes static services and shows their hosting status and any reason for a pause separately from billing.
+- `freedns domain deactivate` warns when you need to set the domain's nameservers.
 
 ### Fixed
 
+- Hosting commands report missing results or a mismatched service instead of displaying incomplete details.
 - `domain create`, `renew` and `transfer` now say so when the server does not confirm the action, so you can check before retrying.
 - `account api-token create` reports an error when the new token could not be printed.
 - `billing service list` and `billing service get` no longer fail on accounts that have services.

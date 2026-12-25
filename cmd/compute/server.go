@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
@@ -470,23 +471,31 @@ var serverDetachIPv4Cmd = &cobra.Command{
 	},
 }
 
-var serverResizePackage string
+var generationSlug = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 var serverModifyGenerationCmd = &cobra.Command{
 	Use:   "modify-generation <server-id>",
 	Short: "Move a server from shared to dedicated vCPUs",
-	Long: "Move a server from shared to dedicated vCPUs. It keeps its package and stays online\n" +
-		"while it moves, then restarts once. The new price applies after the move. This\n" +
-		"cannot be reversed.",
+	Long: "Move a server from shared to dedicated vCPUs and keep its package.\n" +
+		"A running server stays online during the move, then restarts once.\n" +
+		"A stopped server stays stopped. The new price applies after the move.\n" +
+		"This cannot be reversed.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id, err := cmdutil.ParseInt32(args[0])
 		if err != nil {
 			return err
 		}
-		generation, _ := cmd.Flags().GetString("generation")
+		generation, err := cmd.Flags().GetString("generation")
+		if err != nil {
+			return err
+		}
+		if !generationSlug.MatchString(generation) {
+			return fmt.Errorf("--generation must be a hardware generation slug")
+		}
 		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf(
-			"Move server %d to generation %s? It restarts once, its price changes, and this cannot be reversed.", id, generation)) {
+			"Move server %d to generation %s? A running server restarts once. A stopped server stays stopped. "+
+				"The new price applies after the move. This cannot be reversed.", id, generation)) {
 			return nil
 		}
 		c, err := client.New()
@@ -505,9 +514,11 @@ var serverModifyGenerationCmd = &cobra.Command{
 			return fmt.Errorf("changing generation: the move did not start")
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
-			"Server %d is moving to generation %s. It restarts once at the end.\n", id, generation)
+			"Server %d is moving to generation %s. A running server restarts once at the end. A stopped server stays stopped.\n", id, generation)
 	},
 }
+
+var serverResizePackage string
 
 var serverResizeCmd = &cobra.Command{
 	Use:   "resize <server-id>",

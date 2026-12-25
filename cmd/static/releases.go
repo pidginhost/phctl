@@ -10,31 +10,16 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pidginhost/phctl/internal/client"
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/output"
 )
 
-type hostingStatus struct {
-	State     string  `json:"state" yaml:"state"`
-	Reason    *string `json:"reason" yaml:"reason"`
-	CheckedAt *string `json:"checked_at" yaml:"checked_at"`
-}
-
-func (h *hostingStatus) columns() (string, string) {
-	if h == nil || h.State == "" {
-		return "unknown", "-"
-	}
-	if h.Reason == nil || *h.Reason == "" {
-		return h.State, "-"
-	}
-	return h.State, *h.Reason
-}
-
 type site struct {
-	Hosting *hostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
-	Domain  string         `json:"domain" yaml:"domain"`
-	State   string         `json:"state" yaml:"state"`
-	Live    string         `json:"live_release" yaml:"live_release"`
+	Hosting *client.HostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
+	Domain  string                `json:"domain" yaml:"domain"`
+	State   string                `json:"state" yaml:"state"`
+	Live    string                `json:"live_release" yaml:"live_release"`
 }
 
 type release struct {
@@ -72,7 +57,7 @@ func sites(ctx context.Context, c target, cmd *cobra.Command, _ []string) error 
 		tw := output.NewTabWriter(w)
 		output.PrintRow(tw, "DOMAIN", "PUBLICATION", "HOSTING", "REASON", "LIVE RELEASE")
 		for _, s := range rows {
-			state, reason := s.Hosting.columns()
+			state, reason := s.Hosting.Columns()
 			output.PrintRow(tw, s.Domain, s.State, state, reason, s.Live)
 		}
 		tw.Flush()
@@ -217,11 +202,11 @@ func (r release) running() bool {
 }
 
 type service struct {
-	Hosting  *hostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
-	ID       int64          `json:"id" yaml:"id"`
-	Type     string         `json:"type" yaml:"type"`
-	Hostname string         `json:"hostname" yaml:"hostname"`
-	Status   string         `json:"status" yaml:"status"`
+	Hosting  *client.HostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
+	ID       int64                 `json:"id" yaml:"id"`
+	Type     string                `json:"type" yaml:"type"`
+	Hostname string                `json:"hostname" yaml:"hostname"`
+	Status   string                `json:"status" yaml:"status"`
 }
 
 func (c target) subscriptions(ctx context.Context) ([]service, error) {
@@ -258,7 +243,7 @@ func services(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 		tw := output.NewTabWriter(w)
 		output.PrintRow(tw, "ID", "LABEL", "BILLING", "HOSTING", "REASON")
 		for _, row := range rows {
-			state, reason := row.Hosting.columns()
+			state, reason := row.Hosting.Columns()
 			output.PrintRow(tw, row.ID, row.Hostname, row.Status, state, reason)
 		}
 		tw.Flush()
