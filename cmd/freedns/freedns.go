@@ -167,10 +167,7 @@ var recordCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body := *pidginhost.NewDNSRecordCreateRequest(recordName, recordTTL, pidginhost.DNSRecordCreateTypeEnum(recordType))
-		if recordAddress != "" {
-			body.Address = &recordAddress
-		}
+		body := recordRequest(cmd.Flags())
 		req := c.FreednsAPI.FreednsDnsAddRecordCreate(cmd.Context()).Domain(recordCreateDomain).DNSRecordCreateRequest(body)
 		if recordCreateSource != "" {
 			req = req.Source(recordCreateSource)
@@ -232,16 +229,7 @@ func init() {
 	recordListCmd.MarkFlagRequired("domain")
 	recordListCmd.MarkFlagRequired("source")
 
-	recordCreateCmd.Flags().StringVar(&recordCreateDomain, "domain", "", "Domain name (required)")
-	recordCreateCmd.Flags().StringVar(&recordCreateSource, "source", "", "Source: internal or external (required)")
-	recordCreateCmd.Flags().StringVar(&recordType, "type", "", "Record type: A, AAAA, CNAME, MX, TXT, SRV, CAA (required)")
-	recordCreateCmd.Flags().StringVar(&recordName, "name", "", "Record name (required)")
-	recordCreateCmd.Flags().Int32Var(&recordTTL, "ttl", 3600, "TTL in seconds")
-	recordCreateCmd.Flags().StringVar(&recordAddress, "address", "", "Record address/value")
-	recordCreateCmd.MarkFlagRequired("domain")
-	recordCreateCmd.MarkFlagRequired("source")
-	recordCreateCmd.MarkFlagRequired("type")
-	recordCreateCmd.MarkFlagRequired("name")
+	recordFlags(recordCreateCmd)
 
 	recordDeleteCmd.Flags().StringVar(&recordDeleteDomain, "domain", "", "Domain name (required)")
 	recordDeleteCmd.Flags().StringVar(&recordDeleteSource, "source", "", "Source: internal or external (required)")
