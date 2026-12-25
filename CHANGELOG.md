@@ -28,6 +28,9 @@
 - `kubernetes cluster create` takes features, dual stack and a hardware generation, and `pool removal` shows how a pool removal is going.
 - `email` manages email services, sending domains, credentials, inbound routes, sandbox addresses and suppressions, and shows messages and statistics.
 - `email send` sends a message with attachments. It needs an email API key in `PIDGINHOST_EMAIL_API_KEY`.
+- `compute server modify-generation` moves a server from shared to dedicated vCPUs. This cannot be reversed.
+- `hosting service list --type` also lists static hosting services.
+- `freedns domain deactivate` shows the warning when one applies.
 
 ### Fixed
 

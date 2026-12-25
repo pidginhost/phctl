@@ -165,6 +165,8 @@ type RawCluster struct {
 
 type RawHostingService struct {
 	Id           int32   `json:"id"`
+	Type         string  `json:"type"`
+	Panel        string  `json:"panel"`
 	Hostname     string  `json:"hostname"`
 	Status       string  `json:"status"`
 	Price        Decimal `json:"price"`

@@ -472,6 +472,43 @@ var serverDetachIPv4Cmd = &cobra.Command{
 
 var serverResizePackage string
 
+var serverModifyGenerationCmd = &cobra.Command{
+	Use:   "modify-generation <server-id>",
+	Short: "Move a server from shared to dedicated vCPUs",
+	Long: "Move a server from shared to dedicated vCPUs. It keeps its package and stays online\n" +
+		"while it moves, then restarts once. The new price applies after the move. This\n" +
+		"cannot be reversed.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		generation, _ := cmd.Flags().GetString("generation")
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf(
+			"Move server %d to generation %s? It restarts once, its price changes, and this cannot be reversed.", id, generation)) {
+			return nil
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		resp, _, err := c.CloudAPI.CloudServersModifyGenerationCreate(cmd.Context(), id).
+			ServerGenerationUpgradeRequest(*pidginhost.NewServerGenerationUpgradeRequest(generation)).Execute()
+		if err != nil {
+			return cmdutil.APIError("changing generation", err)
+		}
+		if resp == nil {
+			return fmt.Errorf("changing generation: server returned no response")
+		}
+		if !resp.Upgrading {
+			return fmt.Errorf("changing generation: the move did not start")
+		}
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
+			"Server %d is moving to generation %s. It restarts once at the end.\n", id, generation)
+	},
+}
+
 var serverResizeCmd = &cobra.Command{
 	Use:   "resize <server-id>",
 	Short: "Change a server's package",
@@ -813,6 +850,9 @@ func init() {
 	serverCmd.AddCommand(serverAttachIPv4Cmd)
 	serverResizeCmd.Flags().StringVar(&serverResizePackage, "package", "", "Target package ID or slug (required)")
 	serverCmd.AddCommand(serverResizeCmd)
+	serverModifyGenerationCmd.Flags().String("generation", "", "Dedicated-CPU generation slug, see: phctl compute generation list (required)")
+	serverModifyGenerationCmd.MarkFlagRequired("generation")
+	serverCmd.AddCommand(serverModifyGenerationCmd)
 	serverCmd.AddCommand(serverDetachIPv4Cmd)
 	serverCmd.AddCommand(serverDetachIPv6Cmd)
 	serverCmd.AddCommand(serverAttachIPv6Cmd)

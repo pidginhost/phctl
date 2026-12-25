@@ -29,7 +29,18 @@ var serviceListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List hosting services",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		services, err := client.RawFetchAll[client.RawHostingService](cmd.Context(), "/api/hosting/hosting/")
+		var filter string
+		if kind := cmdutil.GivenString(cmd.Flags(), "type"); kind != nil {
+			if *kind != "web" && *kind != "static" && *kind != "all" {
+				return fmt.Errorf("--type must be web, static or all")
+			}
+			filter = "&type=" + *kind
+		}
+		services, err := cmdutil.FetchAll(func(page int32) ([]client.RawHostingService, bool, error) {
+			var resp client.PaginatedResponse[client.RawHostingService]
+			err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/hosting/hosting/?page=%d%s", page, filter), &resp)
+			return resp.Results, resp.Next != nil, err
+		})
 		if err != nil {
 			return cmdutil.APIError("listing hosting services", err)
 		}
@@ -58,6 +69,8 @@ var serviceGetCmd = &cobra.Command{
 		return output.Print(cmd.OutOrStdout(), format, s, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
 			output.PrintRow(tw, "ID:", s.Id)
+			output.PrintRow(tw, "Type:", s.Type)
+			output.PrintRow(tw, "Panel:", s.Panel)
 			output.PrintRow(tw, "Hostname:", s.Hostname)
 			output.PrintRow(tw, "Package:", s.PackageName)
 			output.PrintRow(tw, "Status:", s.Status)
@@ -77,12 +90,16 @@ var changePasswordCmd = &cobra.Command{
 	Short: "Change cPanel password for a hosting service",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
 		c, err := client.New()
 		if err != nil {
 			return err
 		}
 		body := *pidginhost.NewChangePasswordRequest(changePasswordNew)
-		resp, _, err := c.HostingAPI.HostingHostingChangePasswordCreate(cmd.Context(), args[0]).ChangePasswordRequest(body).Execute()
+		resp, _, err := c.HostingAPI.HostingHostingChangePasswordCreate(cmd.Context(), id).ChangePasswordRequest(body).Execute()
 		if err != nil {
 			return cmdutil.APIError("changing password", err)
 		}
@@ -98,6 +115,7 @@ func init() {
 	changePasswordCmd.Flags().StringVar(&changePasswordNew, "password", "", "New password (required)")
 	changePasswordCmd.MarkFlagRequired("password")
 
+	serviceListCmd.Flags().String("type", "", "Service type: web, static or all (default web)")
 	serviceCmd.AddCommand(serviceListCmd)
 	serviceCmd.AddCommand(serviceGetCmd)
 

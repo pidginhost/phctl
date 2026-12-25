@@ -23,11 +23,15 @@ var serviceUsageCmd = &cobra.Command{
 		"or has no limit. The sample periods are in the JSON output.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
 		c, err := client.New()
 		if err != nil {
 			return err
 		}
-		usage, _, err := c.HostingAPI.HostingHostingUsageRetrieve(cmd.Context(), args[0]).Execute()
+		usage, _, err := c.HostingAPI.HostingHostingUsageRetrieve(cmd.Context(), id).Execute()
 		if err != nil {
 			return cmdutil.APIError("getting hosting usage", err)
 		}
@@ -59,11 +63,15 @@ var serviceUpgradeOptionsCmd = &cobra.Command{
 	Long:  "List the plans a hosting service can move to. The upgrade itself is ordered at the review URL.",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
 		c, err := client.New()
 		if err != nil {
 			return err
 		}
-		options, _, err := c.HostingAPI.HostingHostingUpgradeOptionsRetrieve(cmd.Context(), args[0]).Execute()
+		options, _, err := c.HostingAPI.HostingHostingUpgradeOptionsRetrieve(cmd.Context(), id).Execute()
 		if err != nil {
 			return cmdutil.APIError("getting upgrade options", err)
 		}
