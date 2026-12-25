@@ -8,9 +8,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/output"
-	"github.com/spf13/cobra"
 )
 
 type hostingStatus struct {
@@ -194,6 +195,21 @@ func activate(ctx context.Context, c target, cmd *cobra.Command, args []string) 
 			return err
 		}
 	}
+}
+
+func deleteRelease(ctx context.Context, c target, cmd *cobra.Command, args []string) error {
+	id := strings.ToLower(args[0])
+	if !validID.MatchString(id) {
+		return errors.New("invalid release ID")
+	}
+	if !c.confirm(cmd, fmt.Sprintf("Delete release %s at %s? It can no longer be made live.", id, c.base)) {
+		return nil
+	}
+	if _, err := c.request(ctx, http.MethodDelete, c.path("/releases/"+id), nil, "", nil); err != nil {
+		return err
+	}
+	cmd.Printf("Release %s deleted.\n", id)
+	return nil
 }
 
 func (r release) running() bool {

@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/spf13/cobra"
+
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/output"
-	"github.com/spf13/cobra"
 )
 
 func (c target) forService(id int64) target {
@@ -66,6 +67,7 @@ type addRequest struct {
 
 func addSite(ctx context.Context, c target, cmd *cobra.Command, args []string) error {
 	var added site
+	c.claims = args[0]
 	code, err := c.request(ctx, http.MethodPost, c.path(""), addRequest{Domain: args[0]}, "", &added)
 	if err != nil {
 		return err

@@ -20,6 +20,8 @@
 - `freedns record create` can add CNAME, MX, TXT, SRV and CAA records, and `freedns record update` replaces a record.
 - `domain contacts` replaces a domain contact with a saved registrant, and `domain registrant update` changes one.
 - `domain tld get` and `domain tld catalog` show prices and rules, and `domain list --status-group` filters by status.
+- `static` manages a site: its settings, extra names, old releases, CI tokens and removal.
+- `hosting service usage` and `hosting service upgrade-options` show resource usage and larger plans.
 
 ### Fixed
 
