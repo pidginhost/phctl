@@ -34,8 +34,8 @@ func asCreate[T any](patch any) (T, error) {
 
 // checkApplied reads a change back out of the response that echoes it: a
 // route that answers 200 having applied nothing looks identical to one that
-// worked. Only top-level scalars are compared. The API rewrites lists and
-// nested objects (it merges port ranges, for one), so those cannot be.
+// worked. Only top-level scalars and nulls are compared. The API rewrites
+// lists and nested objects (it merges port ranges, for one), so those cannot be.
 // trimmedFields names text fields whose endpoint strips surrounding whitespace.
 // Load balancer endpoints preserve text, unlike the gateway and firewall APIs.
 func checkApplied(what string, sent, got any, trimmedFields ...string) error {
@@ -54,7 +54,7 @@ func checkApplied(what string, sent, got any, trimmedFields ...string) error {
 			if slices.Contains(trimmedFields, key) {
 				value = strings.TrimSpace(v)
 			}
-		case bool, float64:
+		case bool, float64, nil:
 		default:
 			continue
 		}
@@ -267,7 +267,7 @@ func gatewayFirewallRuleBody(cmd *cobra.Command) (body pidginhost.PatchedGateway
 		}
 	}
 	body.Enabled = givenBool(flags, "enabled")
-	body.Comment = givenString(flags, "comment")
+	body.Comment = cmdutil.GivenString(flags, "comment")
 	return body, nil
 }
 

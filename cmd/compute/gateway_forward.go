@@ -98,6 +98,8 @@ func addGatewayPortForwardFlags(cmd *cobra.Command) {
 	cmd.Flags().String("target-address", "", "The target's address on that network")
 	cmd.Flags().Int32("target-port", 0, "Where the first public port goes; the next ones follow in order")
 	cmd.Flags().StringSlice("allowed-sources", nil, "IPv4 networks allowed to connect (empty: any source)")
+	cmd.Flags().Bool("preserve-client-ip", false,
+		"Keep the client's address. Needs a target whose default route goes through this gateway (default for a new forward: true when that holds)")
 	cmd.Flags().Bool("enabled", true, "Whether the forward is active")
 	cmd.Flags().String("comment", "", "A note for yourself")
 }
@@ -140,8 +142,9 @@ func gatewayPortForwardBody(cmd *cobra.Command) (body pidginhost.PatchedGatewayF
 		body.Target = pidginhost.NewGatewayForwardTargetRequest(network, address, port)
 	}
 	body.AllowedSources = givenList(flags, "allowed-sources")
+	body.PreserveClientIp = givenBool(flags, "preserve-client-ip")
 	body.Enabled = givenBool(flags, "enabled")
-	body.Comment = givenString(flags, "comment")
+	body.Comment = cmdutil.GivenString(flags, "comment")
 	return body, nil
 }
 

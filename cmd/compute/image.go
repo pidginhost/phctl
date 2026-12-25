@@ -51,6 +51,40 @@ var imageListCmd = &cobra.Command{
 	},
 }
 
+var imageGetCmd = &cobra.Command{
+	Use:   "get <id>",
+	Short: "Get one image",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		img, _, err := c.CloudAPI.CloudImagesRetrieve(cmd.Context(), id).Execute()
+		if err != nil {
+			return cmdutil.APIError("getting image", err)
+		}
+		if img == nil {
+			return fmt.Errorf("getting image: server returned no response")
+		}
+		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), img, func(w io.Writer) {
+			tw := output.NewTabWriter(w)
+			output.PrintRow(tw, "ID:", img.Id)
+			output.PrintRow(tw, "Name:", img.Name)
+			output.PrintRow(tw, "Slug:", img.Slug)
+			output.PrintRow(tw, "Family:", output.Pstr(img.FamilyName.Get()))
+			output.PrintRow(tw, "Family Default:", img.GetIsDefault())
+			output.PrintRow(tw, "Username:", img.DefaultUsername)
+			tw.Flush()
+		})
+	},
+}
+
 func init() {
 	imageCmd.AddCommand(imageListCmd)
+	imageCmd.AddCommand(imageGetCmd)
 }

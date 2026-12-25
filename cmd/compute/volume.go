@@ -24,15 +24,23 @@ var volumeCmd = &cobra.Command{
 
 var volumeListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List all volumes",
+	Short: "List all volumes, or one server's with --server",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := client.New()
 		if err != nil {
 			return err
 		}
-		resp, _, err := c.CloudAPI.CloudVolumesList(cmd.Context()).Execute()
+		var resp []pidginhost.Volume
+		if server := cmdutil.GivenInt32(cmd.Flags(), "server"); server != nil {
+			resp, _, err = c.CloudAPI.CloudServersVolumesList(cmd.Context(), strconv.Itoa(int(*server))).Execute()
+		} else {
+			resp, _, err = c.CloudAPI.CloudVolumesList(cmd.Context()).Execute()
+		}
 		if err != nil {
 			return cmdutil.APIError("listing volumes", err)
+		}
+		if resp == nil {
+			return fmt.Errorf("listing volumes: server returned no volume list")
 		}
 		format := cmdutil.OutputFormat(cmd)
 		return output.Print(cmd.OutOrStdout(), format, resp, func(w io.Writer) {
@@ -180,6 +188,84 @@ var volumeProductsCmd = &cobra.Command{
 	},
 }
 
+var volumeProductGetCmd = &cobra.Command{
+	Use:   "get <id>",
+	Short: "Get one volume type",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		p, _, err := c.CloudAPI.CloudStorageProductsRetrieve(cmd.Context(), id).Execute()
+		if err != nil {
+			return cmdutil.APIError("getting volume product", err)
+		}
+		if p == nil {
+			return fmt.Errorf("getting volume product: server returned no response")
+		}
+		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), p, func(w io.Writer) {
+			tw := output.NewTabWriter(w)
+			output.PrintRow(tw, "ID:", p.Id)
+			output.PrintRow(tw, "Name:", p.Name)
+			output.PrintRow(tw, "Slug:", p.Slug)
+			output.PrintRow(tw, "Price:", p.Price)
+			output.PrintRow(tw, "Unit:", p.Unit)
+			output.PrintRow(tw, "Min Size:", p.MinSize)
+			output.PrintRow(tw, "Max Size:", p.MaxSize)
+			tw.Flush()
+		})
+	},
+}
+
+var volumeUpdateCmd = &cobra.Command{
+	Use:   "update <id>",
+	Short: "Rename a volume, move it to a project or grow it",
+	Long: `Rename a volume, move it to a project or grow it.
+
+A volume can only grow, and only while it is attached to a server. The new
+size is billed from then on. An empty --alias or --project clears it.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		body := pidginhost.PatchedVolumeUpdateRequest{
+			Alias:   cmdutil.GivenString(cmd.Flags(), "alias"),
+			Project: cmdutil.GivenString(cmd.Flags(), "project"),
+			Size:    cmdutil.GivenInt32(cmd.Flags(), "size"),
+		}
+		if err := requireChange(body); err != nil {
+			return err
+		}
+		if body.Size != nil && !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Grow volume %d to %d GB? The new size is billed and the volume cannot shrink again.", id, *body.Size)) {
+			return nil
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		vol, _, err := c.CloudAPI.CloudVolumesPartialUpdate(cmd.Context(), id).PatchedVolumeUpdateRequest(body).Execute()
+		if err != nil {
+			return cmdutil.APIError("updating volume", err)
+		}
+		if vol == nil {
+			return fmt.Errorf("updating volume: server returned no response")
+		}
+		if err := checkApplied("updating volume", body, vol, "alias", "project"); err != nil {
+			return err
+		}
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), vol,
+			"Volume %d updated (alias: %s, project: %s, %d GB).\n", vol.Id, vol.GetAlias(), vol.GetProject(), vol.Size)
+	},
+}
+
 var volumeDeleteCmd = &cobra.Command{
 	Use:     "delete <id>",
 	Aliases: []string{"destroy", "rm"},
@@ -278,7 +364,16 @@ func init() {
 		volumeCreateCmd.MarkFlagRequired(name)
 	}
 
+	volumeListCmd.Flags().Int32("server", 0, "List only the volumes of this server ID")
+
+	volumeUpdateCmd.Flags().String("alias", "", "New volume name")
+	volumeUpdateCmd.Flags().String("project", "", "New project name")
+	volumeUpdateCmd.Flags().Int32("size", 0, "New size in GB; it can only grow and is billed")
+
+	volumeProductsCmd.AddCommand(volumeProductGetCmd)
+
 	volumeCmd.AddCommand(volumeListCmd)
+	volumeCmd.AddCommand(volumeUpdateCmd)
 	volumeCmd.AddCommand(volumeGetCmd)
 	volumeCmd.AddCommand(volumeCreateCmd)
 	volumeCmd.AddCommand(volumeProductsCmd)

@@ -52,6 +52,30 @@ var ipv6ListCmd = &cobra.Command{
 	},
 }
 
+var ipv6GetCmd = &cobra.Command{
+	Use:   "get <id>",
+	Short: "Get one IPv6 address",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		ip, _, err := c.CloudAPI.CloudIpv6Retrieve(cmd.Context(), id).Execute()
+		if err != nil {
+			return cmdutil.APIError("getting IPv6", err)
+		}
+		if ip == nil {
+			return fmt.Errorf("getting IPv6: server returned no response")
+		}
+		return printPublicIP(cmd, (*pidginhost.PublicIPv4)(ip))
+	},
+}
+
 var ipv6CreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Allocate a new IPv6 address",
@@ -179,6 +203,7 @@ func init() {
 	ipv6ReverseDNSCmd.Flags().String("hostname", "", "Set PTR record to this FQDN (omit to read current value)")
 
 	ipv6Cmd.AddCommand(ipv6ListCmd)
+	ipv6Cmd.AddCommand(ipv6GetCmd)
 	ipv6Cmd.AddCommand(ipv6CreateCmd)
 	ipv6Cmd.AddCommand(ipv6DeleteCmd)
 	ipv6Cmd.AddCommand(ipv6DetachCmd)

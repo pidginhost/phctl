@@ -205,6 +205,8 @@ var ruleCreateCmd = &cobra.Command{
 		if ruleDestination != "" {
 			body.Destination = pidginhost.PtrString(ruleDestination)
 		}
+		body.Enabled = givenBool(cmd.Flags(), "enabled")
+		body.Position = cmdutil.GivenInt32(cmd.Flags(), "position")
 
 		resp, _, err := c.CloudAPI.CloudFirewallRulesSetRulesCreate(cmd.Context(), args[0]).FirewallRuleRequest(body).Execute()
 		if err != nil {

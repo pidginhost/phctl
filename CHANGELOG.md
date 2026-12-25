@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `compute server monitoring` shows and sets email alerts and their CPU, memory and traffic thresholds, and lists past alerts.
+- `compute server update`, `set-password`, `power-status` and `traffic` change the project, SSH key and password, and show power state and monthly traffic.
+- `compute server create` can set an SSH key, firewall, extra volume and high availability. Snapshots take a description and can include memory.
+- `compute generation`, `package by-generation` and `package get` show hardware generations and their packages.
+- `compute volume update` renames, moves or grows a volume, and `volume list --server` shows the volumes of one server.
+- `compute firewall rename`, `firewall rule get` and `firewall rule update` change rule sets in place, and `network update` sets a private network gateway.
+- Gateway port forwards can keep the client address with `--preserve-client-ip`.
+
 ## v0.25.1
 
 - Show hosting status and the reason for a pause separately from billing and publication in `static services` and `static sites`.
