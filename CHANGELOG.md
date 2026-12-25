@@ -31,13 +31,8 @@
 
 ### Fixed
 
-- Domain registration, renewal and transfer report uncertain results when the server does not confirm the requested action.
-- Editing a company address leaves other fields untouched, even when someone else edits them at the same time.
-- Personal billing changes show a null company in JSON, and low-balance alerts report the saved amount correctly.
-- Load balancer replacements, upgrades and node reboots report missing or failed operations.
-- Email domains require the matching FreeDNS zone, and inbound routes report missing webhook secrets.
-- API and site token creation warn when the new token cannot be printed.
-- Daily server traffic reports preserve exact byte counts.
+- `domain create`, `renew` and `transfer` now say so when the server does not confirm the action, so you can check before retrying.
+- `account api-token create` reports an error when the new token could not be printed.
 - `billing service list` and `billing service get` no longer fail on accounts that have services.
 - `domain renew` no longer reports an error after a successful, paid renewal.
 - `domain transfer` no longer reports an error after an accepted transfer.
