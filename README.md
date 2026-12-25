@@ -178,7 +178,8 @@ phctl k8s cluster eligible-vms 42              # empty while VM access is off
 
 # Resource pools and their nodes
 phctl k8s pool get 42 3
-phctl k8s pool resize 42 3 --size 4            # provisions or destroys billable VMs
+phctl k8s pool resize 42 3 --size 4            # add billable nodes
+phctl k8s pool resize 42 3 --size 2 --accept-local-data-loss  # remove nodes and their local data
 phctl k8s node get 42 3 11
 phctl k8s node metrics 42 3 11
 phctl k8s node rrd 42 3 11 --timeframe week
@@ -218,6 +219,9 @@ phctl domain registrant list                  # the saved contacts to register w
 phctl domain create example.ro --years 1 --registrant-id 12 \
   --nameservers ns1.example.com,ns2.example.com
 phctl domain check example.ro
+phctl domain renew example.ro --years 2 -o json
+# If registration or renewal is uncertain, check the domain before retrying.
+phctl domain get example.ro
 
 # Server operations
 phctl compute server usage 42
@@ -252,12 +256,17 @@ phctl storage bucket credentials reveal 7
 phctl storage bucket credentials rotate 7
 
 # Billing
+phctl account company update 7 --zipcode 400002   # only the postal code changes
+phctl billing service change-company 42 --personal
 phctl billing funds balance
+phctl billing funds notification-settings --type fixed --amount 25.50
 phctl billing invoice list
 phctl billing invoice pdf 42 --file invoice.pdf
 
 # Email. Sending uses a key of the email service, not your account token.
 phctl email domain list
+# Use --managed-domain for internal zones and --managed-external-domain for external zones.
+phctl email domain add --service 5 --name mail.example.com --dns-source freedns_internal --managed-domain 3
 phctl email api-credential create --service 5 --label ci   # prints the key once
 export PIDGINHOST_EMAIL_API_KEY=your-email-key
 phctl email send --from news@example.com --to you@example.com --subject "Hello" --text "Hi"

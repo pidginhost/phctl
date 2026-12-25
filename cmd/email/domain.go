@@ -126,6 +126,16 @@ for inbound mail. The API does not report these two: take them from the panel.`,
 				return errors.New("--managed-domain and --managed-external-domain do not apply to --dns-source manual")
 			}
 		} else {
+			switch *source {
+			case pidginhost.DNSSOURCEENUM_FREEDNS_INTERNAL:
+				if body.GetManagedDomain() <= 0 || body.ManagedExternalDomain.IsSet() {
+					return errors.New("freedns_internal requires a positive --managed-domain and no --managed-external-domain")
+				}
+			case pidginhost.DNSSOURCEENUM_FREEDNS_EXTERNAL:
+				if body.GetManagedExternalDomain() <= 0 || body.ManagedDomain.IsSet() {
+					return errors.New("freedns_external requires a positive --managed-external-domain and no --managed-domain")
+				}
+			}
 			prompt := fmt.Sprintf("Publish mail records for %s in its FreeDNS zone? Its current SPF and DMARC records are replaced.", name)
 			if body.GetUseInbound() {
 				prompt += " An MX record is added, so mail for the domain can start arriving here."
@@ -144,6 +154,9 @@ for inbound mail. The API does not report these two: take them from the panel.`,
 		}
 		if d == nil {
 			return fmt.Errorf("adding sending domain: server returned no domain")
+		}
+		if !cmdutil.MatchesDNSName(name, d.Name) {
+			return fmt.Errorf("adding sending domain: server returned domain %d with name %q", d.Id, d.Name)
 		}
 		if d.DnsSource != *source || d.UseInbound != body.GetUseInbound() {
 			return fmt.Errorf("adding sending domain: domain %d was added with DNS source %s and inbound mail %t",

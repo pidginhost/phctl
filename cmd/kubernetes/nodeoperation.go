@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
@@ -31,6 +32,19 @@ func checkNodeOperation(what string, op *pidginhost.NodeOperation, id int32) err
 	}
 	if op.Id != id {
 		return fmt.Errorf("%s %d: server returned operation %d", what, id, op.Id)
+	}
+	return nil
+}
+
+// A worker may have progressed past pending before the response is read.
+func checkNodeDispatch(resp *http.Response, op *pidginhost.NodeOperation) error {
+	switch op.Status {
+	case pidginhost.NODEOPERATIONSTATUSENUM_FAILED, pidginhost.NODEOPERATIONSTATUSENUM_ABORTED,
+		pidginhost.NODEOPERATIONSTATUSENUM_BLOCKED, pidginhost.NODEOPERATIONSTATUSENUM_NEEDS_ATTENTION:
+		return fmt.Errorf("node operation %d is %s: %s", op.Id, op.Status, op.Message)
+	}
+	if resp == nil || resp.StatusCode != http.StatusAccepted || op.Id <= 0 {
+		return fmt.Errorf("server did not confirm the node operation")
 	}
 	return nil
 }
@@ -203,7 +217,7 @@ var nodeOperationRetryCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		op, _, err := c.KubernetesAPI.KubernetesClustersNodeOperationsRetryCreate(cmd.Context(), clusterID, args[1]).
+		op, resp, err := c.KubernetesAPI.KubernetesClustersNodeOperationsRetryCreate(cmd.Context(), clusterID, args[1]).
 			NodeOperationRetryRequest(body).Execute()
 		if err != nil {
 			return cmdutil.APIError("retrying node operation", err)
@@ -218,6 +232,9 @@ var nodeOperationRetryCmd = &cobra.Command{
 		if unmanagedSet && op.DeleteUnmanagedPods != retryDeleteUnmanaged {
 			return fmt.Errorf("retrying node operation %d: asked for delete-unmanaged-pods=%t, operation still reports %t",
 				opID, retryDeleteUnmanaged, op.DeleteUnmanagedPods)
+		}
+		if err := checkNodeDispatch(resp, op); err != nil {
+			return err
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), op,
 			"Operation %d on node %s retried (status %s).\n", op.Id, op.TargetHostname, op.Status)
@@ -250,7 +267,7 @@ var nodeRebootCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		op, _, err := c.KubernetesAPI.KubernetesClustersResourcePoolsNodesRebootCreate(cmd.Context(), clusterID, args[2], poolID).
+		op, resp, err := c.KubernetesAPI.KubernetesClustersResourcePoolsNodesRebootCreate(cmd.Context(), clusterID, args[2], poolID).
 			NodeOperationRebootRequest(pidginhost.NodeOperationRebootRequest{
 				LocalDataLossAccepted: &nodeRebootAcceptDataLoss,
 			}).Execute()
@@ -259,6 +276,12 @@ var nodeRebootCmd = &cobra.Command{
 		}
 		if op == nil {
 			return fmt.Errorf("rebooting node %d: server returned no operation", nodeID)
+		}
+		if op.Kind != pidginhost.NODEOPERATIONKINDENUM_REBOOT {
+			return fmt.Errorf("rebooting node %d: server returned a %s operation", nodeID, op.Kind)
+		}
+		if err := checkNodeDispatch(resp, op); err != nil {
+			return err
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), op,
 			"Reboot of node %d started (operation %d, status %s).\n", nodeID, op.Id, op.Status)

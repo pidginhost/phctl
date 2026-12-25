@@ -129,6 +129,16 @@ var packageByGenerationCmd = &cobra.Command{
 		if packages == nil {
 			return fmt.Errorf("listing packages by generation: server returned no response")
 		}
+		for generation, list := range packages {
+			if list == nil {
+				return fmt.Errorf("listing packages by generation: no list for %q", generation)
+			}
+			for _, pkg := range list {
+				if pkg.Id <= 0 || pkg.Slug == "" || pkg.Price == "" || pkg.PricePerHour == "" {
+					return fmt.Errorf("listing packages by generation: incomplete package for %q", generation)
+				}
+			}
+		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), packages, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
 			output.PrintRow(tw, "GENERATION", "ID", "NAME", "SLUG", "CPUS", "MEMORY_GB", "DISK_GB", "TRAFFIC_TB", "PRICE", "PRICE_PER_HOUR")

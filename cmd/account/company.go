@@ -3,6 +3,7 @@ package account
 import (
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
@@ -61,25 +62,20 @@ func givenVAT(flags *pflag.FlagSet) *string {
 }
 
 func addressGiven(flags *pflag.FlagSet) bool {
-	for _, name := range []string{"country", "city", "region", "zipcode", "address", "region-id", "locality-id", "clear-region-ids"} {
+	for _, name := range []string{"country", "city", "region", "zipcode", "address", "region-id", "locality-id"} {
 		if flags.Changed(name) {
 			return true
 		}
 	}
-	return false
+	clear, _ := flags.GetBool("clear-region-ids")
+	return clear
 }
 
-// addressRequest builds the address from the flags. The SDK model always sends
-// the country, and from v0.20.0 the street, so both start from current.
-func addressRequest(flags *pflag.FlagSet, current *pidginhost.Address) *pidginhost.AddressRequest {
+func addressRequest(flags *pflag.FlagSet) *pidginhost.AddressRequest {
 	body := &pidginhost.AddressRequest{
-		Country: current.GetCountry(),
 		City:    cmdutil.GivenString(flags, "city"),
 		Region:  cmdutil.GivenString(flags, "region"),
 		Zipcode: cmdutil.GivenString(flags, "zipcode"),
-	}
-	if street := current.GetAddress(); street != "" {
-		body.SetAddress(street)
 	}
 	if v := cmdutil.GivenString(flags, "country"); v != nil {
 		body.Country = pidginhost.CountryEnum(strings.ToUpper(*v))
@@ -173,7 +169,7 @@ var companyCreateCmd = &cobra.Command{
 			Bank:         cmdutil.GivenString(flags, "bank"),
 			ContactName:  cmdutil.GivenString(flags, "contact-name"),
 			ContactEmail: cmdutil.GivenString(flags, "contact-email"),
-			Address:      addressRequest(flags, nil),
+			Address:      addressRequest(flags),
 		}
 		c, err := client.New()
 		if err != nil {
@@ -189,6 +185,39 @@ var companyCreateCmd = &cobra.Command{
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), co,
 			"Company created (ID: %d, Name: %s)\n", co.Id, co.Name)
 	},
+}
+
+func patchCompany(cmd *cobra.Command, id int32, body pidginhost.PatchedCompanyRequest) (*pidginhost.Company, error) {
+	flags := cmd.Flags()
+	if body.Address == nil || (flags.Changed("country") && flags.Changed("address")) {
+		c, err := client.New()
+		if err != nil {
+			return nil, err
+		}
+		co, _, err := c.AccountAPI.AccountCompaniesPartialUpdate(cmd.Context(), id).PatchedCompanyRequest(body).Execute()
+		return co, err
+	}
+
+	// The SDK requires country (and in newer versions street) even on
+	// PATCH. Replaying a previous GET can overwrite a concurrent change
+	// and trigger unrelated VAT checks. Omit unrequested fields instead.
+	fields, err := body.ToMap()
+	if err != nil {
+		return nil, err
+	}
+	address, err := body.Address.ToMap()
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"country", "address"} {
+		if !flags.Changed(name) {
+			delete(address, name)
+		}
+	}
+	fields["address"] = address
+	var co *pidginhost.Company
+	err = client.RawPatch(cmd.Context(), fmt.Sprintf("/api/account/companies/%d/", id), fields, &co)
+	return co, err
 }
 
 var companyUpdateCmd = &cobra.Command{
@@ -223,30 +252,26 @@ var companyUpdateCmd = &cobra.Command{
 				fmt.Sprintf("Change the country or VAT ID of company %d? VAT is recalculated on every service invoiced to it.", id)) {
 			return nil
 		}
-		c, err := client.New()
-		if err != nil {
-			return err
-		}
 		if withAddress {
-			var current *pidginhost.Address
-			if !flags.Changed("country") || !flags.Changed("address") {
-				co, _, err := c.AccountAPI.AccountCompaniesRetrieve(cmd.Context(), id).Execute()
-				if err != nil {
-					return cmdutil.APIError("getting the company's current address", err)
-				}
-				if err := checkCompany("getting company", co, id); err != nil {
-					return err
-				}
-				current = co.Address
-			}
-			body.Address = addressRequest(flags, current)
+			body.Address = addressRequest(flags)
 		}
-		co, _, err := c.AccountAPI.AccountCompaniesPartialUpdate(cmd.Context(), id).PatchedCompanyRequest(body).Execute()
+		co, err := patchCompany(cmd, id, body)
 		if err != nil {
 			return cmdutil.APIError("updating company", err)
 		}
 		if err := checkCompany("updating company", co, id); err != nil {
 			return err
+		}
+		if withAddress {
+			if co.Address == nil {
+				return fmt.Errorf("updating company: server returned no address")
+			}
+			if body.Address.RegionFk.IsSet() && !reflect.DeepEqual(body.Address.RegionFk, co.Address.RegionFk) {
+				return fmt.Errorf("updating company: region ID was not saved")
+			}
+			if body.Address.LocalityFk.IsSet() && !reflect.DeepEqual(body.Address.LocalityFk, co.Address.LocalityFk) {
+				return fmt.Errorf("updating company: locality ID was not saved")
+			}
 		}
 		stored := []storedField{
 			{"name", body.Name, co.Name},

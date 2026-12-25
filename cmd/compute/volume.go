@@ -258,6 +258,9 @@ size is billed from then on. An empty --alias or --project clears it.`,
 		if vol == nil {
 			return fmt.Errorf("updating volume: server returned no response")
 		}
+		if vol.Id != id {
+			return fmt.Errorf("updating volume %d: server returned volume %d", id, vol.Id)
+		}
 		if err := checkApplied("updating volume", body, vol, "alias", "project"); err != nil {
 			return err
 		}

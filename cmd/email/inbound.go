@@ -161,7 +161,22 @@ output has the webhook secret, which is not shown again.`,
 		if route == nil {
 			return fmt.Errorf("creating inbound route: server returned no route")
 		}
-		return printRouteWrite(cmd, route)
+		if route.Domain != domain {
+			return fmt.Errorf("creating inbound route: server returned a route for domain %d", route.Domain)
+		}
+		if route.Mode == pidginhost.MODEENUM_WEBHOOK && route.GetWebhookSecret() == "" {
+			return fmt.Errorf("creating inbound route %d: server returned no webhook secret", route.Id)
+		}
+		sent := pidginhost.PatchedInboundRouteCreateRequest{
+			Pattern: &pattern, Mode: mode, WebhookUrl: body.WebhookUrl, ForwardTo: body.ForwardTo,
+		}
+		if err := printRouteWrite(cmd, route); err != nil {
+			return err
+		}
+		if field := unapplied(sent, route); field != "" {
+			return fmt.Errorf("creating inbound route %d: %s was not applied, the route is as printed", route.Id, field)
+		}
+		return nil
 	},
 }
 
@@ -201,6 +216,9 @@ var inboundRouteUpdateCmd = &cobra.Command{
 		}
 		if route == nil {
 			return fmt.Errorf("updating inbound route %d: server returned no route", id)
+		}
+		if route.Id != id {
+			return fmt.Errorf("updating inbound route %d: server returned route %d", id, route.Id)
 		}
 		// Print first: the answer can hold a secret that is not shown again.
 		if err := printRouteWrite(cmd, route); err != nil {

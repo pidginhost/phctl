@@ -379,8 +379,7 @@ var poolResizeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		body := *pidginhost.NewPatchedResourcePoolRequest()
-		body.NewSize = pidginhost.PtrInt32(poolResizeSize)
+		body := pidginhost.PatchedResourcePoolRequest{NewSize: &poolResizeSize}
 		if poolResizeAcceptDataLoss {
 			body.SetLocalDataLossAccepted(true)
 		}

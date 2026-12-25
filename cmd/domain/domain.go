@@ -1,7 +1,7 @@
 package domain
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -98,7 +98,10 @@ var domainCreateCmd = &cobra.Command{
 		"Example: phctl domain create example.ro --registrant-id 12 --nameservers ns1.example.com,ns2.example.com",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Register domain %s for %d year(s)? The price is taken from your account funds.", args[0], max(domainCreateYears, 1))) {
+		if domainCreateYears < 1 || domainCreateYears > 10 {
+			return fmt.Errorf("--years must be between 1 and 10")
+		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Register domain %s for %d year(s)? The price is taken from your account funds.", args[0], domainCreateYears)) {
 			return nil
 		}
 		c, err := client.New()
@@ -112,9 +115,12 @@ var domainCreateCmd = &cobra.Command{
 		if contact == nil {
 			return fmt.Errorf("getting registrant: server returned no response")
 		}
+		if contact.Id != domainCreateRegistrant {
+			return fmt.Errorf("getting registrant %d: server returned registrant %d", domainCreateRegistrant, contact.Id)
+		}
 		body := pidginhost.DomainCreateRequest{Domain: args[0]}
 		body.SetNameservers(domainCreateNameservers)
-		if domainCreateYears > 0 {
+		if cmd.Flags().Changed("years") {
 			body.SetYears(domainCreateYears)
 		}
 		// The API requires the four contacts, but its schema omits them, so the SDK call cannot send them.
@@ -137,7 +143,11 @@ var domainCreateCmd = &cobra.Command{
 		if resp == nil {
 			return fmt.Errorf("registering domain: server returned no response, %s", unclear)
 		}
-		// The response names the domain without its TLD.
+		// Registration returns only the first label, without the TLD.
+		label, _, _ := strings.Cut(strings.Trim(strings.TrimSpace(args[0]), "."), ".")
+		if !cmdutil.MatchesDNSName(label, resp.Domain) {
+			return fmt.Errorf("registering domain: no matching confirmation, %s", unclear)
+		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
 			"Domain registered: %s\n", args[0])
 	},
@@ -181,6 +191,9 @@ var domainRenewCmd = &cobra.Command{
 	Short: "Renew a domain",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if domainRenewYears < 1 {
+			return fmt.Errorf("--years must be positive")
+		}
 		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Renew domain %s for %d year(s)?", args[0], domainRenewYears)) {
 			return nil
 		}
@@ -190,18 +203,23 @@ var domainRenewCmd = &cobra.Command{
 		}
 		body := *pidginhost.NewRenewDomainRequest(domainRenewYears)
 		_, resp, err := c.DomainAPI.DomainDomainRenewCreate(cmd.Context(), args[0]).RenewDomainRequest(body).Execute()
-		// A 200 carries a status text the SDK model rejects, so a paid renewal would look like a failure.
-		if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
+		// Only the registrar's confirmation for this period confirms payment.
+		if err != nil && resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500 {
 			return cmdutil.APIError("renewing domain", err)
 		}
 		var renewed struct {
 			Status string `json:"status"`
 		}
-		if resp == nil || json.NewDecoder(resp.Body).Decode(&renewed) != nil || renewed.Status == "" {
-			return fmt.Errorf("renewing domain: no confirmation, check phctl domain get %s before retrying", args[0])
+		if !cmdutil.DecodeSDKBody(resp, err, http.StatusOK, &renewed) ||
+			renewed.Status != fmt.Sprintf("Domain renewed for %d years successfully.", domainRenewYears) {
+			unclear := fmt.Sprintf("renewing domain: no confirmation, check phctl domain get %s before retrying", args[0])
+			if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
+				return cmdutil.APIError(unclear, err)
+			}
+			return errors.New(unclear)
 		}
-		cmd.Printf("Domain %s renewed for %d year(s).\n", args[0], domainRenewYears)
-		return nil
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), renewed,
+			"Domain %s renewed for %d year(s).\n", args[0], domainRenewYears)
 	},
 }
 
@@ -243,13 +261,14 @@ var domainTransferCmd = &cobra.Command{
 		body := *pidginhost.NewTransferRoDomainRequest(args[0], transferAuthCode)
 		_, resp, err := c.DomainAPI.DomainDomainTransferRoDomainCreate(cmd.Context()).TransferRoDomainRequest(body).Execute()
 		// A 200 carries only a success flag, which the SDK model rejects.
-		if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
+		// An unexpected success body may echo the transfer code.
+		if err != nil && (resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300) {
 			return cmdutil.APIError("transferring domain", err)
 		}
 		var result *struct {
 			Success bool `json:"success" yaml:"success"`
 		}
-		if resp == nil || json.NewDecoder(resp.Body).Decode(&result) != nil || result == nil {
+		if !cmdutil.DecodeSDKBody(resp, err, http.StatusOK, &result) || result == nil {
 			return fmt.Errorf("transferring domain: server returned no response")
 		}
 		if !result.Success {
@@ -544,7 +563,7 @@ func init() {
 	domainCreateCmd.MarkFlagRequired("nameservers")
 	domainCreateCmd.Flags().Int32Var(&domainCreateRegistrant, "registrant-id", 0, "Saved registrant to use for all contacts (required)")
 	domainCreateCmd.MarkFlagRequired("registrant-id")
-	domainCreateCmd.Flags().Int32Var(&domainCreateYears, "years", 0, "Registration period in years")
+	domainCreateCmd.Flags().Int32Var(&domainCreateYears, "years", 1, "Registration period in years")
 
 	domainRenewCmd.Flags().Int32Var(&domainRenewYears, "years", 1, "Renewal period in years")
 

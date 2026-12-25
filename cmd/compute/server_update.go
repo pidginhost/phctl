@@ -139,8 +139,11 @@ see the options of a running command:
 			return err
 		}
 		body := pidginhost.PatchedServerDetailRequest{Password: &password}
-		server, _, err := c.CloudAPI.CloudServersPartialUpdate(cmd.Context(), id).PatchedServerDetailRequest(body).Execute()
+		server, resp, err := c.CloudAPI.CloudServersPartialUpdate(cmd.Context(), id).PatchedServerDetailRequest(body).Execute()
 		if err != nil {
+			if resp != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				return cmdutil.APIErrorRedacted("setting the password", err)
+			}
 			return cmdutil.APIError("setting the password", err)
 		}
 		if server == nil {

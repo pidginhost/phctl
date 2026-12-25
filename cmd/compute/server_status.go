@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 
@@ -59,12 +60,25 @@ Only completed days are counted, so today is not included.`,
 		if err != nil {
 			return err
 		}
-		t, _, err := c.CloudAPI.CloudServersTrafficRetrieve(cmd.Context(), id).Execute()
+		t, resp, err := c.CloudAPI.CloudServersTrafficRetrieve(cmd.Context(), id).Execute()
 		if err != nil {
 			return cmdutil.APIError("getting traffic", err)
 		}
 		if t == nil {
 			return fmt.Errorf("getting traffic: server returned no response")
+		}
+		if len(t.Daily) > 0 {
+			// The SDK decodes each daily count as float64. Read the original
+			// numbers to retain every byte, including counts above 2^53.
+			var exact struct {
+				Daily []map[string]any `json:"daily"`
+			}
+			decoder := json.NewDecoder(resp.Body)
+			decoder.UseNumber()
+			if err := decoder.Decode(&exact); err != nil {
+				return fmt.Errorf("reading daily traffic: %w", err)
+			}
+			t.Daily = exact.Daily
 		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), t, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
@@ -86,9 +100,7 @@ Only completed days are counted, so today is not included.`,
 				tw = output.NewTabWriter(w)
 				output.PrintRow(tw, "DATE", "BYTES_IN", "BYTES_OUT", "BYTES_TOTAL", "STATUS")
 				for _, d := range t.Daily {
-					// Untyped JSON numbers are floats; %v would print 2.5e+12.
-					output.PrintRow(tw, d["date"], fmt.Sprintf("%.0f", d["bytes_in"]), fmt.Sprintf("%.0f", d["bytes_out"]),
-						fmt.Sprintf("%.0f", d["bytes_total"]), d["status"])
+					output.PrintRow(tw, d["date"], d["bytes_in"], d["bytes_out"], d["bytes_total"], d["status"])
 				}
 				tw.Flush()
 			}

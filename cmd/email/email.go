@@ -2,7 +2,6 @@
 package email
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"github.com/pidginhost/phctl/internal/client"
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/confirm"
-	"github.com/pidginhost/phctl/internal/output"
 )
 
 var Cmd = &cobra.Command{
@@ -157,15 +155,6 @@ func secretError(op string, r *http.Response, err error) error {
 		cmdutil.APIErrorRedacted(op, err))
 }
 
-// printSecret prints a response that holds a secret shown only once, so a
-// failed write is an error.
 func printSecret(cmd *cobra.Command, data any, table func(w io.Writer)) error {
-	var buf bytes.Buffer
-	if err := output.Print(&buf, cmdutil.OutputFormat(cmd), data, table); err != nil {
-		return err
-	}
-	if _, err := cmd.OutOrStdout().Write(buf.Bytes()); err != nil {
-		return errors.New("the change was made, but its secret could not be printed and is not shown again")
-	}
-	return nil
+	return cmdutil.PrintSecret(cmd, data, table)
 }

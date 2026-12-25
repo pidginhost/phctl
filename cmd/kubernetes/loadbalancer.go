@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -47,12 +46,12 @@ var clusterUpgradeLBCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		plan, _, err := c.KubernetesAPI.KubernetesClustersUpgradeLbCreate(cmd.Context(), args[0]).
+		plan, inspection, err := c.KubernetesAPI.KubernetesClustersUpgradeLbCreate(cmd.Context(), args[0]).
 			LBUpgradeRequest(pidginhost.LBUpgradeRequest{DryRun: pidginhost.PtrBool(true)}).Execute()
 		if err != nil {
 			return cmdutil.APIError("inspecting load balancer", err)
 		}
-		if plan == nil {
+		if inspection == nil || inspection.StatusCode != http.StatusOK || plan == nil || strings.TrimSpace(plan.InspectionId) == "" {
 			return fmt.Errorf("inspecting load balancer of cluster %s: server returned no plan", args[0])
 		}
 		format := cmdutil.OutputFormat(cmd)
@@ -90,8 +89,13 @@ var clusterUpgradeLBCmd = &cobra.Command{
 		// The SDK decodes every success as a plan, so it reports an error for the
 		// operation that a 202 carries. Read that from the body.
 		var started pidginhost.LBUpgradeDispatchResponse
-		if json.NewDecoder(resp.Body).Decode(&started) != nil || started.OperationId == "" {
+		if !cmdutil.DecodeSDKBody(resp, err, http.StatusAccepted, &started) ||
+			strings.TrimSpace(started.OperationId) == "" || strings.TrimSpace(started.Status) == "" {
 			return fmt.Errorf("upgrading load balancer of cluster %s: server returned no operation", args[0])
+		}
+		switch started.Status {
+		case "failed", "failed_preflight", "dispatch_failed", "rolling_back", "rolled_back":
+			return fmt.Errorf("upgrading load balancer of cluster %s: operation %s is %s", args[0], started.OperationId, started.Status)
 		}
 		return output.Result(cmd.OutOrStdout(), format, started,
 			"Load balancer upgrade of cluster %s started (operation %s, status %s).\n", args[0], started.OperationId, started.Status)
@@ -134,11 +138,11 @@ var lbReimageStatusCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		status, _, err := c.KubernetesAPI.KubernetesClustersLbReimageRetrieve(cmd.Context(), args[0]).Execute()
+		status, inspection, err := c.KubernetesAPI.KubernetesClustersLbReimageRetrieve(cmd.Context(), args[0]).Execute()
 		if err != nil {
 			return cmdutil.APIError("getting load balancer replacement", err)
 		}
-		if status == nil {
+		if inspection == nil || inspection.StatusCode != http.StatusOK || status == nil {
 			return fmt.Errorf("getting load balancer replacement of cluster %s: server returned no status", args[0])
 		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), status, func(w io.Writer) {
@@ -169,11 +173,11 @@ var lbReimageStartCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		status, _, err := c.KubernetesAPI.KubernetesClustersLbReimageRetrieve(cmd.Context(), args[0]).Execute()
+		status, inspection, err := c.KubernetesAPI.KubernetesClustersLbReimageRetrieve(cmd.Context(), args[0]).Execute()
 		if err != nil {
 			return cmdutil.APIError("getting load balancer replacement", err)
 		}
-		if status == nil {
+		if inspection == nil || inspection.StatusCode != http.StatusOK || status == nil {
 			return fmt.Errorf("getting load balancer replacement of cluster %s: server returned no status", args[0])
 		}
 		start := status.Start.Get()
@@ -182,6 +186,9 @@ var lbReimageStartCmd = &cobra.Command{
 		}
 		if !start.Eligible {
 			return fmt.Errorf("replacing load balancer of cluster %s: cannot start now: %s", args[0], output.Pstr(start.Reason.Get()))
+		}
+		if strings.TrimSpace(start.PlanId) == "" {
+			return fmt.Errorf("replacing load balancer of cluster %s: server returned no plan ID", args[0])
 		}
 		if lbReimagePlanID != "" && lbReimagePlanID != start.PlanId {
 			return fmt.Errorf("replacing load balancer of cluster %s: the plan changed, the current plan is %s", args[0], start.PlanId)
@@ -193,12 +200,12 @@ var lbReimageStartCmd = &cobra.Command{
 				return nil
 			}
 		}
-		started, _, err := c.KubernetesAPI.KubernetesClustersLbReimageCreate(cmd.Context(), args[0]).
+		started, resp, err := c.KubernetesAPI.KubernetesClustersLbReimageCreate(cmd.Context(), args[0]).
 			LBReimageRequest(*pidginhost.NewLBReimageRequest(start.PlanId, lbReimageConfirmName)).Execute()
 		if err != nil {
 			return cmdutil.APIError("replacing load balancer", err)
 		}
-		if started == nil {
+		if resp == nil || resp.StatusCode != http.StatusAccepted || started == nil || strings.TrimSpace(started.OperationId) == "" {
 			return fmt.Errorf("replacing load balancer of cluster %s: server returned no operation", args[0])
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), started,

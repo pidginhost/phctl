@@ -49,6 +49,11 @@ func RawPost(ctx context.Context, path string, body interface{}, dst interface{}
 	return rawRequest(ctx, http.MethodPost, path, body, dst, expectedStatuses...)
 }
 
+// RawPatch sends a partial update when the SDK requires fields the API lets us omit.
+func RawPatch(ctx context.Context, path string, body, dst any) error {
+	return rawRequest(ctx, http.MethodPatch, path, body, dst, http.StatusOK)
+}
+
 func RawDelete(ctx context.Context, path string) error {
 	return rawRequest(ctx, http.MethodDelete, path, nil, nil, http.StatusNoContent)
 }
@@ -98,7 +103,15 @@ func rawRequest(ctx context.Context, method string, path string, body interface{
 	if dst == nil {
 		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(dst)
+	decoder := json.NewDecoder(resp.Body)
+	if err := decoder.Decode(dst); err != nil {
+		return err
+	}
+	// A second document or a truncated transfer is not a valid confirmation.
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		return fmt.Errorf("incomplete or trailing response data from %s", path)
+	}
+	return nil
 }
 
 func expectedStatus(got int, expected []int) bool {

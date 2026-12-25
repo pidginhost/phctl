@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
@@ -22,24 +23,33 @@ var registrantUpdateCmd = &cobra.Command{
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var body pidginhost.PatchedDomainRegistrantRequest
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		var saved pidginhost.DomainRegistrant
+		fields := []struct {
+			name string
+			set  func(string)
+			get  func() string
+		}{
+			{"first-name", body.SetFirstName, saved.GetFirstName},
+			{"last-name", body.SetLastName, saved.GetLastName},
+			{"company", body.SetCompany, saved.GetCompany},
+			{"address", body.SetAddress, saved.GetAddress},
+			{"city", body.SetCity, saved.GetCity},
+			{"region", body.SetRegion, saved.GetRegion},
+			{"postal-code", body.SetPostalCode, saved.GetPostalCode},
+			{"country", func(v string) { body.SetCountry(pidginhost.CountryEnum(v)) }, func() string { return string(saved.Country) }},
+			{"email", body.SetEmail, saved.GetEmail},
+			{"phone", body.SetPhone, saved.GetPhone},
+			{"cif-cnp", body.SetCifCnp, saved.GetCifCnp},
+			{"reg-com", body.SetRegCom, saved.GetRegCom},
+		}
 		changed := false
-		for name, set := range map[string]func(string){
-			"first-name":  body.SetFirstName,
-			"last-name":   body.SetLastName,
-			"company":     body.SetCompany,
-			"address":     body.SetAddress,
-			"city":        body.SetCity,
-			"region":      body.SetRegion,
-			"postal-code": body.SetPostalCode,
-			"country":     func(v string) { body.SetCountry(pidginhost.CountryEnum(v)) },
-			"email":       body.SetEmail,
-			"phone":       body.SetPhone,
-			"cif-cnp":     body.SetCifCnp,
-			"reg-com":     body.SetRegCom,
-		} {
-			if cmd.Flags().Changed(name) {
-				value, _ := cmd.Flags().GetString(name)
-				set(value)
+		for _, field := range fields {
+			if value := cmdutil.GivenString(cmd.Flags(), field.name); value != nil {
+				field.set(*value)
 				changed = true
 			}
 		}
@@ -56,6 +66,19 @@ var registrantUpdateCmd = &cobra.Command{
 		}
 		if resp == nil {
 			return fmt.Errorf("updating registrant: server returned no response")
+		}
+		if resp.Id != id {
+			return fmt.Errorf("updating registrant %d: server returned registrant %d", id, resp.Id)
+		}
+		saved = *resp
+		for _, field := range fields {
+			// With both fields present the API rewrites the phone in national format.
+			if field.name == "phone" && body.Country != nil {
+				continue
+			}
+			if value := cmdutil.GivenString(cmd.Flags(), field.name); value != nil && strings.TrimSpace(*value) != field.get() {
+				return fmt.Errorf("updating registrant %d: --%s was not saved", id, field.name)
+			}
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
 			"Registrant updated (ID: %d, %s %s)\n", resp.Id, resp.FirstName, resp.LastName)

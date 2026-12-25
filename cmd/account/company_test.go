@@ -94,23 +94,22 @@ func TestCompanyCommands(t *testing.T) {
 	})
 }
 
-// The request model cannot leave out the country or the street, so a partial
-// address edit has to send the stored ones back instead of blanks.
+// A partial edit must not write stale country or street values back. Sending
+// either can undo a concurrent edit and sending country triggers VAT validation.
 func TestCompanyUpdateKeepsUnchangedAddressParts(t *testing.T) {
-	reply := func(c clitest.Call) (int, string) {
-		if c.Method == http.MethodGet {
-			return 200, companyJSON
-		}
-		return 200, strings.Replace(companyJSON, "400001", "400002", 1)
-	}
-	calls, _, _, err := clitest.Run(t, Cmd, "", reply, "company", "update", "7", "--zipcode", "400002", "--clear-region-ids")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"address":{"address":"Str. Exemplu 1","country":"RO","locality_fk":null,"region_fk":null,"zipcode":"400002"}}`
-	if len(calls) != 2 || calls[0].Method != "GET" || calls[1].Method != "PATCH" || calls[1].Body != want {
-		t.Fatalf("calls = %+v, want a GET and a PATCH of %s", calls, want)
-	}
+	const path = "/api/account/companies/7/"
+	clear := []string{"company", "update", "7", "--zipcode", "400002", "--clear-region-ids"}
+	want := clitest.Call{Method: http.MethodPatch, Path: path, Body: `{"address":{"locality_fk":null,"region_fk":null,"zipcode":"400002"}}`}
+	updated := strings.NewReplacer("400001", "400002", `"country":"RO"`, `"country":"US"`).Replace(companyJSON)
+	cleared := strings.NewReplacer(`"region_fk":12`, `"region_fk":null`, `"locality_fk":34`, `"locality_fk":null`).Replace(updated)
+	clitest.RunCases(t, Cmd, []clitest.Case{
+		{Name: "only requested fields", Args: clear, Want: want, Reply: cleared, WantOut: []string{"Company 7 updated."}},
+		{Name: "clear ignored", Args: clear, Want: want, Reply: updated, WantErr: "region"},
+		{Name: "county ignored", Args: []string{"company", "update", "7", "--region-id", "13"}, Reply: companyJSON,
+			Want: clitest.Call{Method: http.MethodPatch, Path: path, Body: `{"address":{"region_fk":13}}`}, WantErr: "region"},
+		{Name: "locality ignored", Args: []string{"company", "update", "7", "--locality-id", "35"}, Reply: companyJSON,
+			Want: clitest.Call{Method: http.MethodPatch, Path: path, Body: `{"address":{"locality_fk":35}}`}, WantErr: "locality"},
+	})
 }
 
 func TestCompanyRefusesBeforeAnyRequest(t *testing.T) {

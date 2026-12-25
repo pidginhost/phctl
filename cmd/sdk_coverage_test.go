@@ -1,11 +1,12 @@
 package cmd
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -82,15 +83,13 @@ const (
 )
 
 func TestEverySDKOperationIsReachable(t *testing.T) {
-	var src strings.Builder
+	called := map[string]bool{}
 	for _, dir := range []string{".", "../internal"} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return err
 			}
-			b, err := os.ReadFile(path)
-			src.Write(b)
-			return err
+			return collectSDKCalls(path, nil, called)
 		})
 		if err != nil {
 			t.Fatalf("walk %s: %v", dir, err)
@@ -100,14 +99,24 @@ func TestEverySDKOperationIsReachable(t *testing.T) {
 	if len(operations) < 300 {
 		t.Fatalf("found only %d SDK operations, the lookup is broken", len(operations))
 	}
-	for _, problem := range sdkCoverageProblems(operations, src.String(), uncoveredSDKOperations) {
+	for _, problem := range sdkCoverageProblems(operations, called, uncoveredSDKOperations) {
 		t.Error(problem)
 	}
 }
 
 func TestSDKCoverageReportsGapsAndStaleEntries(t *testing.T) {
-	got := sdkCoverageProblems([]string{"AList", "BGet", "CGet"},
-		"c.XAPI.AList(ctx).Execute()", map[string]string{"AList": "raw", "CGet": "raw", "Gone": "raw"})
+	called := map[string]bool{}
+	const fixture = `package fixture
+func run() {
+	c.XAPI.AList(ctx).Execute()
+	// c.XAPI.BGet(ctx).Execute()
+	_ = "c.XAPI.BGet(ctx)"
+	_ = c.XAPI.BGet
+}`
+	if err := collectSDKCalls("fixture.go", fixture, called); err != nil {
+		t.Fatal(err)
+	}
+	got := sdkCoverageProblems([]string{"AList", "BGet", "CGet"}, called, map[string]string{"AList": "raw", "CGet": "raw", "Gone": "raw"})
 	want := []string{
 		"AList is called now, remove it from uncoveredSDKOperations",
 		"BGet has no command",
@@ -137,11 +146,25 @@ func sdkOperations() []string {
 	return names
 }
 
-func sdkCoverageProblems(operations []string, src string, uncovered map[string]string) []string {
-	called := map[string]bool{}
-	for _, m := range regexp.MustCompile(`\.([A-Z]\w+)`).FindAllStringSubmatch(src, -1) {
-		called[m[1]] = true
+// Count selector calls only. Comments, strings and unused method values
+// cannot satisfy the contract.
+func collectSDKCalls(path string, src any, called map[string]bool) error {
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	if err != nil {
+		return err
 	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+				called[sel.Sel.Name] = true
+			}
+		}
+		return true
+	})
+	return nil
+}
+
+func sdkCoverageProblems(operations []string, called map[string]bool, uncovered map[string]string) []string {
 	known := map[string]bool{}
 	var problems []string
 	for _, name := range operations {

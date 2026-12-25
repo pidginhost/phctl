@@ -58,6 +58,9 @@ var serviceCompanyCmd = &cobra.Command{
 			body.SetCompanyIdNil()
 		} else {
 			id, _ := cmd.Flags().GetInt32("company-id")
+			if id <= 0 {
+				return fmt.Errorf("--company-id must be positive")
+			}
 			body.SetCompanyId(id)
 			target = fmt.Sprintf("company %d", id)
 		}
@@ -82,12 +85,15 @@ var serviceCompanyCmd = &cobra.Command{
 			}
 		} else {
 			// The model is a free-form object, so the ID decodes as a float.
-			if got, _ := resp.Company["id"].(float64); int32(got) != body.GetCompanyId() {
+			if got, ok := resp.Company["id"].(float64); !ok || got != float64(body.GetCompanyId()) {
 				return fmt.Errorf("changing company: asked for %s, service %s is still invoiced to %v", target, args[0], resp.Company)
 			}
 			target = fmt.Sprint(resp.Company["name"])
 		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
+		// The SDK marshaler drops company when it is null. Keep the explicit
+		// confirmation that billing has moved to the account holder.
+		type result pidginhost.ChangeCompanyResponse
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), result(*resp),
 			"Service %s is now invoiced to %s.\n", args[0], target)
 	},
 }

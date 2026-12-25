@@ -240,16 +240,16 @@ var apiTokenCreateCmd = &cobra.Command{
 			}
 			return cmdutil.APIError("creating API token", err)
 		}
-		if resp == nil {
+		if resp == nil || resp.Key == "" {
 			return fmt.Errorf("creating API token: server returned no token")
 		}
 		if body.Scope != nil && resp.GetScope() != *body.Scope {
 			return fmt.Errorf("creating API token: asked for scope %s, server created scope %q; delete token %d",
 				*body.Scope, resp.GetScope(), resp.Id)
 		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
-			"API token created (Name: %s)\nToken: %s\nSave this token — it will not be shown again.\n",
-			resp.Name, resp.Key)
+		return cmdutil.PrintSecret(cmd, resp, func(w io.Writer) {
+			fmt.Fprintf(w, "API token created (Name: %s)\nToken: %s\nSave this token — it will not be shown again.\n", resp.Name, resp.Key)
+		})
 	},
 }
 

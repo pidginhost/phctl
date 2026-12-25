@@ -67,7 +67,7 @@ func createToken(ctx context.Context, c target, cmd *cobra.Command, args []strin
 	if token.DeployURL == "" && cmdutil.OutputFormat(cmd) == output.FormatTable {
 		fmt.Fprintln(cmd.ErrOrStderr(), "The deploy URL is not available here. Get it from the hosting panel.")
 	}
-	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), token, func(w io.Writer) {
+	return cmdutil.PrintSecret(cmd, token, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
 		output.PrintRow(tw, "ID:", token.ID)
 		output.PrintRow(tw, "Name:", token.Name)

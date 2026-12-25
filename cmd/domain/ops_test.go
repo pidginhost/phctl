@@ -343,7 +343,21 @@ func TestRegistrantUpdateSendsOnlyGivenFields(t *testing.T) {
 		{[]string{"--company", ""}, `{"company":""}`},
 		{[]string{"--country", "RO", "--cif-cnp", "RO123", "--postal-code", "400001"}, `{"country":"RO","cif_cnp":"RO123","postal_code":"400001"}`},
 	} {
-		calls, out, err := execute(t, false, "", answer(200, registrantJSON), append([]string{"registrant", "update", "12"}, tc.args...)...)
+		var saved, patch map[string]any
+		if err := json.Unmarshal([]byte(registrantJSON), &saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(tc.want), &patch); err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range patch {
+			saved[name] = value
+		}
+		reply, err := json.Marshal(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls, out, err := execute(t, false, "", answer(200, string(reply)), append([]string{"registrant", "update", "12"}, tc.args...)...)
 		if err != nil || out != "Registrant updated (ID: 12, Ana Pop)\n" {
 			t.Fatalf("out = %q, err = %v", out, err)
 		}

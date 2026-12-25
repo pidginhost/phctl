@@ -1,7 +1,11 @@
 package billing
 
 import (
+	"encoding/json"
 	"fmt"
+	"math/big"
+	"net/http"
+	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
@@ -10,6 +14,33 @@ import (
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/output"
 )
+
+// The view returns a decimal directly, so the renderer can send a number
+// instead of the string in the schema. Normalize only that field and let
+// the generated model validate the entire response as usual.
+func numericNotification(resp *http.Response, err error) *pidginhost.NotificationSettingsResponse {
+	var fields map[string]json.RawMessage
+	if !cmdutil.DecodeSDKBody(resp, err, http.StatusOK, &fields) {
+		return nil
+	}
+	var amount json.Number
+	if json.Unmarshal(fields["threshold_amount"], &amount) != nil || amount == "" {
+		return nil
+	}
+	fields["threshold_amount"], _ = json.Marshal(amount.String())
+	data, marshalErr := json.Marshal(fields)
+	var settings pidginhost.NotificationSettingsResponse
+	if marshalErr != nil || json.Unmarshal(data, &settings) != nil {
+		return nil
+	}
+	return &settings
+}
+
+func sameAmount(requested, saved string) bool {
+	want, ok := new(big.Rat).SetString(strings.TrimSpace(requested))
+	got, valid := new(big.Rat).SetString(saved)
+	return ok && valid && want.Cmp(got) == 0
+}
 
 var fundsNotificationCmd = &cobra.Command{
 	Use:   "notification-settings",
@@ -50,15 +81,24 @@ var fundsNotificationCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		resp, _, err := c.BillingAPI.BillingFundsNotificationSettingsCreate(cmd.Context()).LowBalanceSettingsRequest(body).Execute()
+		resp, response, err := c.BillingAPI.BillingFundsNotificationSettingsCreate(cmd.Context()).LowBalanceSettingsRequest(body).Execute()
 		if err != nil {
-			return cmdutil.APIError("updating low-balance notification", err)
+			resp = numericNotification(response, err)
+			if resp == nil {
+				return cmdutil.APIError("updating low-balance notification", err)
+			}
 		}
 		if resp == nil {
 			return fmt.Errorf("updating low-balance notification: server returned no response")
 		}
 		if resp.ThresholdType != kind {
 			return fmt.Errorf("updating low-balance notification: asked for %s, server still reports %s", kind, resp.ThresholdType)
+		}
+		if amount && !sameAmount(body.GetThresholdAmount(), resp.GetThresholdAmount()) {
+			return fmt.Errorf("updating low-balance notification: amount was not saved")
+		}
+		if days && (resp.ThresholdDays.Get() == nil || body.GetThresholdDays() != resp.GetThresholdDays()) {
+			return fmt.Errorf("updating low-balance notification: days were not saved")
 		}
 		limit := ""
 		if v := resp.ThresholdAmount.Get(); v != nil {
