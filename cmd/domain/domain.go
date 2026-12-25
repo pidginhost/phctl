@@ -1,8 +1,12 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
@@ -23,11 +27,21 @@ var Cmd = &cobra.Command{
 
 // --- Domain CRUD ---
 
+var domainListStatusGroup string
+
 var domainListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all domains",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		domains, err := client.RawFetchAll[client.RawDomain](cmd.Context(), "/api/domain/domain/")
+		var filter string
+		if domainListStatusGroup != "" {
+			filter = "&status_group=" + url.QueryEscape(domainListStatusGroup)
+		}
+		domains, err := cmdutil.FetchAll(func(page int32) ([]client.RawDomain, bool, error) {
+			var resp client.PaginatedResponse[client.RawDomain]
+			err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/domain/domain/?page=%d%s", page, filter), &resp)
+			return resp.Results, resp.Next != nil, err
+		})
 		if err != nil {
 			return cmdutil.APIError("listing domains", err)
 		}
@@ -71,37 +85,61 @@ var domainGetCmd = &cobra.Command{
 var (
 	domainCreateNameservers string
 	domainCreateYears       int32
+	domainCreateRegistrant  int32
 )
 
 var domainCreateCmd = &cobra.Command{
 	Use:   "create <domain>",
 	Short: "Register a new domain",
-	Long:  "Register a new domain. Example: phctl domain create example.ro",
-	Args:  cobra.ExactArgs(1),
+	Long: "Register a new domain. The price is taken from the account funds. The saved registrant\n" +
+		"becomes the owner, technical, admin and billing contact.\n\n" +
+		"\"phctl domain registrant list\" shows the saved registrants and \"phctl domain tld catalog\"\n" +
+		"shows the prices, allowed periods and default nameservers.\n\n" +
+		"Example: phctl domain create example.ro --registrant-id 12 --nameservers ns1.example.com,ns2.example.com",
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Register domain %s?", args[0])) {
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Register domain %s for %d year(s)? The price is taken from your account funds.", args[0], max(domainCreateYears, 1))) {
 			return nil
 		}
 		c, err := client.New()
 		if err != nil {
 			return err
 		}
-		body := *pidginhost.NewDomainCreateRequest(args[0])
-		if domainCreateNameservers != "" {
-			body.Nameservers = pidginhost.PtrString(domainCreateNameservers)
-		}
-		if domainCreateYears > 0 {
-			body.Years = pidginhost.PtrInt32(domainCreateYears)
-		}
-		resp, _, err := c.DomainAPI.DomainDomainCreate(cmd.Context()).DomainCreateRequest(body).Execute()
+		contact, _, err := c.DomainAPI.DomainRegistrantsRetrieve(cmd.Context(), strconv.Itoa(int(domainCreateRegistrant))).Execute()
 		if err != nil {
-			return cmdutil.APIError("registering domain", err)
+			return cmdutil.APIError("getting registrant", err)
+		}
+		if contact == nil {
+			return fmt.Errorf("getting registrant: server returned no response")
+		}
+		body := pidginhost.DomainCreateRequest{Domain: args[0]}
+		body.SetNameservers(domainCreateNameservers)
+		if domainCreateYears > 0 {
+			body.SetYears(domainCreateYears)
+		}
+		// The API requires the four contacts, but its schema omits them, so the SDK call cannot send them.
+		fields, err := body.ToMap()
+		if err != nil {
+			return err
+		}
+		for _, role := range []string{"contact", "technical", "admin", "billing"} {
+			fields[role] = contact
+		}
+		unclear := fmt.Sprintf("the domain may still be registered, check phctl domain get %s before retrying", args[0])
+		var resp *pidginhost.DomainCreate
+		if err := client.RawPost(cmd.Context(), "/api/domain/domain/", fields, &resp, http.StatusCreated); err != nil {
+			// A 4xx explains itself, also when a registration is still pending.
+			if strings.HasPrefix(err.Error(), "HTTP 4") {
+				return cmdutil.APIError("registering domain", err)
+			}
+			return cmdutil.APIError("registering domain ("+unclear+")", err)
 		}
 		if resp == nil {
-			return fmt.Errorf("registering domain: server returned no response")
+			return fmt.Errorf("registering domain: server returned no response, %s", unclear)
 		}
+		// The response names the domain without its TLD.
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
-			"Domain registered: %s\n", resp.Domain)
+			"Domain registered: %s\n", args[0])
 	},
 }
 
@@ -151,9 +189,16 @@ var domainRenewCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewRenewDomainRequest(domainRenewYears)
-		_, _, err = c.DomainAPI.DomainDomainRenewCreate(cmd.Context(), args[0]).RenewDomainRequest(body).Execute()
-		if err != nil {
+		_, resp, err := c.DomainAPI.DomainDomainRenewCreate(cmd.Context(), args[0]).RenewDomainRequest(body).Execute()
+		// A 200 carries a status text the SDK model rejects, so a paid renewal would look like a failure.
+		if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
 			return cmdutil.APIError("renewing domain", err)
+		}
+		var renewed struct {
+			Status string `json:"status"`
+		}
+		if resp == nil || json.NewDecoder(resp.Body).Decode(&renewed) != nil || renewed.Status == "" {
+			return fmt.Errorf("renewing domain: no confirmation, check phctl domain get %s before retrying", args[0])
 		}
 		cmd.Printf("Domain %s renewed for %d year(s).\n", args[0], domainRenewYears)
 		return nil
@@ -196,15 +241,22 @@ var domainTransferCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewTransferRoDomainRequest(args[0], transferAuthCode)
-		resp, _, err := c.DomainAPI.DomainDomainTransferRoDomainCreate(cmd.Context()).TransferRoDomainRequest(body).Execute()
-		if err != nil {
+		_, resp, err := c.DomainAPI.DomainDomainTransferRoDomainCreate(cmd.Context()).TransferRoDomainRequest(body).Execute()
+		// A 200 carries only a success flag, which the SDK model rejects.
+		if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
 			return cmdutil.APIError("transferring domain", err)
 		}
-		if resp == nil {
+		var result *struct {
+			Success bool `json:"success" yaml:"success"`
+		}
+		if resp == nil || json.NewDecoder(resp.Body).Decode(&result) != nil || result == nil {
 			return fmt.Errorf("transferring domain: server returned no response")
 		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
-			"Domain transfer initiated: %s\n", resp.Domain)
+		if !result.Success {
+			return fmt.Errorf("transferring domain: the registry did not accept the transfer of %s", args[0])
+		}
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), result,
+			"Domain transfer initiated: %s\n", args[0])
 	},
 }
 
@@ -400,6 +452,9 @@ var registrantGetCmd = &cobra.Command{
 			output.PrintRow(tw, "Region:", r.Region)
 			output.PrintRow(tw, "Postal Code:", r.PostalCode)
 			output.PrintRow(tw, "Country:", r.Country)
+			output.PrintRow(tw, "Company:", output.Pstr(r.Company.Get()))
+			output.PrintRow(tw, "CIF/CNP:", output.Pstr(r.CifCnp.Get()))
+			output.PrintRow(tw, "Reg. Com.:", output.Pstr(r.RegCom.Get()))
 			tw.Flush()
 		})
 	},
@@ -415,6 +470,9 @@ var (
 	regRegion     string
 	regPostalCode string
 	regCountry    string
+	regCompany    string
+	regCifCnp     string
+	regRegCom     string
 )
 
 var registrantCreateCmd = &cobra.Command{
@@ -436,6 +494,15 @@ var registrantCreateCmd = &cobra.Command{
 			regEmail,
 			regPhone,
 		)
+		if cmd.Flags().Changed("company") {
+			body.SetCompany(regCompany)
+		}
+		if cmd.Flags().Changed("cif-cnp") {
+			body.SetCifCnp(regCifCnp)
+		}
+		if cmd.Flags().Changed("reg-com") {
+			body.SetRegCom(regRegCom)
+		}
 		resp, _, err := c.DomainAPI.DomainRegistrantsCreate(cmd.Context()).DomainRegistrantRequest(body).Execute()
 		if err != nil {
 			return cmdutil.APIError("creating registrant", err)
@@ -471,7 +538,12 @@ var registrantDeleteCmd = &cobra.Command{
 }
 
 func init() {
-	domainCreateCmd.Flags().StringVar(&domainCreateNameservers, "nameservers", "", "Comma-separated nameservers (2-5)")
+	domainListCmd.Flags().StringVar(&domainListStatusGroup, "status-group", "", "Only domains with this service status: current or closed")
+
+	domainCreateCmd.Flags().StringVar(&domainCreateNameservers, "nameservers", "", "Comma-separated nameservers (2-5) (required)")
+	domainCreateCmd.MarkFlagRequired("nameservers")
+	domainCreateCmd.Flags().Int32Var(&domainCreateRegistrant, "registrant-id", 0, "Saved registrant to use for all contacts (required)")
+	domainCreateCmd.MarkFlagRequired("registrant-id")
 	domainCreateCmd.Flags().Int32Var(&domainCreateYears, "years", 0, "Registration period in years")
 
 	domainRenewCmd.Flags().Int32Var(&domainRenewYears, "years", 1, "Renewal period in years")
@@ -512,6 +584,9 @@ func init() {
 	registrantCreateCmd.MarkFlagRequired("region")
 	registrantCreateCmd.MarkFlagRequired("postal-code")
 	registrantCreateCmd.MarkFlagRequired("country")
+	registrantCreateCmd.Flags().StringVar(&regCompany, "company", "", "Company name")
+	registrantCreateCmd.Flags().StringVar(&regCifCnp, "cif-cnp", "", "Fiscal code or personal number (required for Romania)")
+	registrantCreateCmd.Flags().StringVar(&regRegCom, "reg-com", "", "Trade register number (required for Romanian companies)")
 
 	tldCmd.AddCommand(tldListCmd)
 

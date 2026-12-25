@@ -18,10 +18,15 @@
 - `support ticket attachment` downloads a file from a ticket, and `support ticket create` takes a priority and a service.
 - `storage bucket protect` turns destroy protection for a bucket on or off.
 - `freedns record create` can add CNAME, MX, TXT, SRV and CAA records, and `freedns record update` replaces a record.
+- `domain contacts` replaces a domain contact with a saved registrant, and `domain registrant update` changes one.
+- `domain tld get` and `domain tld catalog` show prices and rules, and `domain list --status-group` filters by status.
 
 ### Fixed
 
 - `billing service list` and `billing service get` no longer fail on accounts that have services.
+- `domain renew` no longer reports an error after a successful, paid renewal.
+- `domain transfer` no longer reports an error after an accepted transfer.
+- `domain create` works again. It now needs `--registrant-id` with a saved registrant and `--nameservers`.
 
 ## v0.25.1
 
