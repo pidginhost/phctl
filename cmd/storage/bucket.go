@@ -83,6 +83,7 @@ var bucketGetCmd = &cobra.Command{
 			output.PrintRow(tw, "Used bytes:", b.UsedBytes)
 			output.PrintRow(tw, "Objects:", b.ObjectCount)
 			output.PrintRow(tw, "Public read:", b.PublicRead)
+			output.PrintRow(tw, "Destroy protection:", b.DestroyProtection)
 			output.PrintRow(tw, "Status:", b.Status)
 			output.PrintRow(tw, "Endpoint:", b.Endpoint)
 			output.PrintRow(tw, "Region:", b.Region)

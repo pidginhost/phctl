@@ -15,6 +15,8 @@
 - `account ssh-key get` and `rename` work on one key, and `account api-token create --scope read_only` makes a read-only token.
 - `billing invoice pdf` downloads an invoice, and `billing funds notification-settings` sets the low-balance warning.
 - `billing service change-billing-cycle` and `change-company` change how often a service is billed and who is invoiced.
+- `support ticket attachment` downloads a file from a ticket, and `support ticket create` takes a priority and a service.
+- `storage bucket protect` turns destroy protection for a bucket on or off.
 
 ### Fixed
 
