@@ -13,6 +13,7 @@ import (
 	contextcmd "github.com/pidginhost/phctl/cmd/context"
 	"github.com/pidginhost/phctl/cmd/dedicated"
 	"github.com/pidginhost/phctl/cmd/domain"
+	"github.com/pidginhost/phctl/cmd/email"
 	"github.com/pidginhost/phctl/cmd/freedns"
 	"github.com/pidginhost/phctl/cmd/hosting"
 	"github.com/pidginhost/phctl/cmd/kubernetes"
@@ -81,6 +82,7 @@ func init() {
 	rootCmd.AddCommand(compute.Cmd)
 	rootCmd.AddCommand(account.Cmd)
 	rootCmd.AddCommand(domain.Cmd)
+	rootCmd.AddCommand(email.Cmd)
 	rootCmd.AddCommand(kubernetes.Cmd)
 	rootCmd.AddCommand(billing.Cmd)
 	rootCmd.AddCommand(dedicated.Cmd)

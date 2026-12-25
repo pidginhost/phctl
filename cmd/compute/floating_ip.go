@@ -97,6 +97,48 @@ var floatingIPListCmd = &cobra.Command{
 	},
 }
 
+var floatingIPGetCmd = &cobra.Command{
+	Use:   "get <id>",
+	Short: "Get one floating IP",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		var ip *pidginhost.FloatingIPv4
+		if isIPv6(cmd) {
+			var v6 *pidginhost.FloatingIPv6
+			v6, _, err = c.CloudAPI.CloudFloatingIpv6Retrieve(cmd.Context(), id).Execute()
+			ip = (*pidginhost.FloatingIPv4)(v6)
+		} else {
+			ip, _, err = c.CloudAPI.CloudFloatingIpv4Retrieve(cmd.Context(), id).Execute()
+		}
+		if err != nil {
+			return cmdutil.APIError("getting floating IP", err)
+		}
+		if ip == nil {
+			return fmt.Errorf("getting floating IP: server returned no response")
+		}
+		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), ip, func(w io.Writer) {
+			tw := output.NewTabWriter(w)
+			output.PrintRow(tw, "ID:", ip.Id)
+			output.PrintRow(tw, "Address:", ip.Address)
+			output.PrintRow(tw, "Gateway:", ip.Gateway)
+			output.PrintRow(tw, "Prefix:", ip.Prefix)
+			output.PrintRow(tw, "Label:", ip.GetLabel())
+			output.PrintRow(tw, "Reverse DNS:", ip.ReverseDns)
+			output.PrintRow(tw, "Authorized Servers:", ip.AuthorizedVmCount)
+			output.PrintRow(tw, "Created:", ip.CreatedAt)
+			tw.Flush()
+		})
+	},
+}
+
 var floatingIPCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Allocate a new floating IP",
@@ -340,6 +382,7 @@ func init() {
 	floatingIPCreateCmd.Flags().String("label", "", "Optional label (e.g. ha-mysql-vip)")
 	floatingIPReverseDNSCmd.Flags().String("hostname", "", "Set PTR record to this FQDN (omit to read current value)")
 	floatingIPCmd.AddCommand(floatingIPListCmd)
+	floatingIPCmd.AddCommand(floatingIPGetCmd)
 	floatingIPCmd.AddCommand(floatingIPCreateCmd)
 	floatingIPCmd.AddCommand(floatingIPDeleteCmd)
 	floatingIPCmd.AddCommand(floatingIPAuthorizeCmd)

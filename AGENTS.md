@@ -34,9 +34,9 @@ Prove a new guard is non-vacuous. Both contract tests below carry a fixture test
 that feeds them known-bad input, because an AST analyzer that silently stops
 matching anything passes forever.
 
-## Two contracts enforced by tests
+## Three contracts enforced by tests
 
-These exist because both problems recurred across many files, and a reviewer
+The first two exist because both problems recurred across many files, and a reviewer
 cannot hold ~120 call sites in their head.
 
 **`cmd/output_contract_test.go` — the `-o/--output` contract.** A command that
@@ -60,14 +60,20 @@ Errors that are not from the API (a file open, a `strconv`) take `fmt.Errorf` as
 normal; the analyzer tracks rebinding and will not flag them.
 
 One sanctioned exception: `cmdutil.APIErrorRedacted` wraps the same way but
-never lets the body through. Use it *only* where the body is itself a secret —
-today that is the two bucket credential routes, which answer `200` with an
-access key and secret, so a body that fails to decode would put live
+never lets the body through. Use it *only* where the body is itself a secret:
+the bucket credential routes, and a `2xx` from a route that creates a token, key
+or password. A refusal from those create routes holds no secret and goes through
+`APIError`. The bucket routes answer `200` with an access key and secret, so a
+body that fails to decode would put live
 credentials into an error string, a log, and any bug report it is pasted into.
 The wrapper drops SDK errors from its unwrap chain and retains only a
 recognizable numeric HTTP status, so neither `errors.As` nor an untrusted reason
 phrase can recover the secret. Everywhere else the body is the whole point, so
 reach for `APIError`.
+
+**`cmd/sdk_coverage_test.go` — the SDK coverage contract.** Every SDK operation
+is called by a command or listed in `uncoveredSDKOperations` with the reason. An
+SDK bump that adds an operation fails the test until it has a command.
 
 ## Command conventions
 
@@ -104,8 +110,8 @@ v0.11.0 mapped `type: string, format: decimal` to `float64`, which cannot decode
 the `"12.50"` the API actually sends, so any endpoint returning a price, balance
 or total had to bypass the SDK model.
 
-**That is fixed.** phctl is on `sdk-go` v0.14.0, where those fields generate as
-`string`. New commands should use the generated models even when the response
+**That is fixed.** Since `sdk-go` v0.14.0 those fields generate as `string`.
+New commands should use the generated models even when the response
 carries a decimal — render the value with `%s` and never a float verb; `%.2f`
 against a string silently truncates it to two characters. The `Raw*` types and
 their remaining call sites are now dead weight to be deleted, not extended: do

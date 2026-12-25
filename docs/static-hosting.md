@@ -69,6 +69,57 @@ unavailable or the match is ambiguous, give the service ID explicitly.
 Changing the subscription label does not affect selection. Scoped CI tokens
 continue to use `--deploy-url` without any subscription lookup.
 
+### Manage a site
+
+These commands need a signed-in account. A site token with `--deploy-url` can
+only deploy, activate a version and read versions and deployment states.
+
+```sh
+phctl static site --site docs.example.com
+phctl static update-site --site docs.example.com --spa on
+phctl static update-site --site docs.example.com --canonical www.docs.example.com
+phctl static update-site --site docs.example.com --no-canonical
+phctl static delete-release "$RELEASE_ID" --site docs.example.com
+phctl static delete-site --site docs.example.com
+```
+
+`update-site` changes one setting at a time. `--spa` takes `auto`, `on` or
+`off`. A `pidgin.toml` in the live version overrides it. `--canonical` redirects
+the other names to one name of the site. `--no-canonical` serves the site on
+every name. The live version cannot be deleted. Deleting a site also deletes
+its versions and names.
+
+A site can answer on more names:
+
+```sh
+phctl static names --site docs.example.com
+phctl static add-name www.docs.example.com --site docs.example.com
+phctl static prove-name www.docs.example.com --site docs.example.com
+phctl static delete-name www.docs.example.com --site docs.example.com
+```
+
+If `add-name` or `prove-name` requests a DNS TXT record, publish the exact name
+and value shown and repeat the same command. A proved name cannot be taken by
+another customer. The main name of a site goes away only with the site.
+
+Create the CI token for `--deploy-url` here or in the hosting panel:
+
+```sh
+phctl static tokens --site docs.example.com
+phctl static create-token CI --expires-on 2027-06-30 --site docs.example.com
+phctl static delete-token "$TOKEN_ID" --site docs.example.com
+```
+
+The secret is in the output of `create-token` and is shown only once. Store it
+as the masked `SITE_TOKEN` variable. The token works through the given day, at
+most one year from now.
+
+Every delete command asks for confirmation. If a change ends with
+`panel_unavailable`, the server can still finish it later. Check `site` or
+`names` before you repeat it.
+
+### Confirmation and waiting
+
 Both `deploy` and `activate` ask for confirmation and wait for a live release.
 Use `--force` to skip the prompt in scripts. The first activation can take
 time while the site comes online.

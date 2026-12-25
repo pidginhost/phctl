@@ -117,6 +117,58 @@ var networkCreateCmd = &cobra.Command{
 	},
 }
 
+var networkUpdateCmd = &cobra.Command{
+	Use:   "update <id>",
+	Short: "Set or remove a private network's gateway address",
+	Long: `Set or remove the gateway address of a private network.
+
+Servers without a public IPv4 use it as their default route. A server that is
+already on the network gets the change the next time its addresses or networks
+change, and uses it after its next reboot.`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		gateway, _ := cmd.Flags().GetString("gateway")
+		remove, _ := cmd.Flags().GetBool("clear-gateway")
+		// An empty address is not a request to remove the gateway: a script with
+		// an unset variable would cut servers off.
+		if remove == cmd.Flags().Changed("gateway") || !remove && gateway == "" {
+			return fmt.Errorf("pass either --gateway <address> or --clear-gateway")
+		}
+		var body pidginhost.PatchedPrivateNetworkUpdateRequest
+		question := fmt.Sprintf("Remove the gateway of network %d? Servers that route through it lose their default route.", id)
+		if remove {
+			body.SetGatewayNil()
+		} else {
+			body.SetGateway(gateway)
+			question = fmt.Sprintf("Set the gateway of network %d to %s? Servers without a public IPv4 will route through it.", id, gateway)
+		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), question) {
+			return nil
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		network, _, err := c.CloudAPI.CloudPrivateNetworksPartialUpdate(cmd.Context(), id).
+			PatchedPrivateNetworkUpdateRequest(body).Execute()
+		if err != nil {
+			return cmdutil.APIError("updating network", err)
+		}
+		if network == nil {
+			return fmt.Errorf("updating network: server returned no response")
+		}
+		if err := checkApplied("updating network", body, network); err != nil {
+			return err
+		}
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), network,
+			"Private network %d updated (gateway: %s)\n", network.Id, output.Pstr(network.Gateway.Get()))
+	},
+}
+
 var networkDeleteCmd = &cobra.Command{
 	Use:     "delete <id>",
 	Aliases: []string{"destroy", "rm"},
@@ -302,6 +354,9 @@ func init() {
 	networkCreateCmd.Flags().StringVar(&networkCreateAddress, "address", "", "Network address in CIDR format (required)")
 	networkCreateCmd.MarkFlagRequired("address")
 
+	networkUpdateCmd.Flags().String("gateway", "", "Gateway address, a free host address of the network")
+	networkUpdateCmd.Flags().Bool("clear-gateway", false, "Remove the gateway")
+
 	networkAddServerCmd.Flags().StringVar(&networkAddServerHost, "server", "", "Server hostname (required)")
 	networkAddServerCmd.Flags().StringVar(&networkAddServerAddress, "address", "", "Private IP address to assign")
 	networkAddServerCmd.MarkFlagRequired("server")
@@ -312,6 +367,7 @@ func init() {
 	networkCmd.AddCommand(networkListCmd)
 	networkCmd.AddCommand(networkGetCmd)
 	networkCmd.AddCommand(networkCreateCmd)
+	networkCmd.AddCommand(networkUpdateCmd)
 	networkCmd.AddCommand(networkDeleteCmd)
 	networkCmd.AddCommand(networkAddServerCmd)
 	networkCmd.AddCommand(networkRemoveServerCmd)

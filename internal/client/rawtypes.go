@@ -107,17 +107,6 @@ type RawInvoiceList struct {
 	PaymentMethod  string  `json:"payment_method"`
 }
 
-type RawServiceList struct {
-	Id           int32   `json:"id"`
-	Hostname     string  `json:"hostname"`
-	Status       string  `json:"status"`
-	Price        Decimal `json:"price"`
-	NextInvoice  string  `json:"next_invoice"`
-	BillingCycle string  `json:"billing_cycle"`
-	AutoPayment  string  `json:"auto_payment"`
-	Company      string  `json:"company"`
-}
-
 type RawSubscription struct {
 	Id              int32   `json:"id"`
 	Status          string  `json:"status"`

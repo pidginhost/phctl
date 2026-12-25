@@ -8,10 +8,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/pidginhost/phctl/internal/cmdutil"
 	"github.com/pidginhost/phctl/internal/confirm"
 	"github.com/pidginhost/phctl/internal/output"
-	"github.com/spf13/cobra"
 )
 
 var Cmd = newCommand(&http.Client{Timeout: 10 * time.Minute}, 2*time.Second)
@@ -33,7 +34,8 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 			if sub.Flags().Changed("service") && opt.service <= 0 {
 				return errors.New("--service must be a positive ID")
 			}
-			if sub.Name() == "add" {
+			switch sub.Name() {
+			case "add", "add-name", "prove-name", "delete-name":
 				domain, err := siteDomain(args[0])
 				if err != nil {
 					return err
@@ -99,6 +101,25 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	add("status <deploy-id>", "Show a deployment's state", 1, status)
 	add("releases", "List published versions", 0, releases)
 	add("activate <release-id>", "Make a retained version live", 1, activate)
+	add("delete-release <release-id>", "Delete a retained version that is not live", 1, deleteRelease)
+	add("site", "Show one site with its names and settings", 0, showSite)
+	update := add("update-site", "Change how a site serves its paths or names", 0, updateSite)
+	update.Long = "Change one setting of a site. --spa on serves the start page for paths without a file, off does not, and auto lets the server decide. A pidgin.toml in the live version overrides it. --canonical redirects the other names of the site to one of them, and --no-canonical serves the site on every name."
+	update.Flags().String("spa", "", "Serve the start page for unknown paths: auto, on or off")
+	update.Flags().String("canonical", "", "Redirect the other names to this one")
+	update.Flags().Bool("no-canonical", false, "Serve the site on every name without a redirect")
+	update.MarkFlagsMutuallyExclusive("spa", "canonical", "no-canonical")
+	add("delete-site", "Delete a site with its versions and names", 0, deleteSite)
+	add("names", "List the names of a site", 0, listNames)
+	add("add-name <name>", "Serve the site on another name", 1, addName)
+	add("prove-name <name>", "Prove control of a name with a DNS TXT record, so that nobody else can take it", 1, proveName)
+	add("delete-name <name>", "Stop serving the site on a name", 1, deleteName)
+	add("tokens", "List the CI tokens of a site", 0, listTokens)
+	create := add("create-token <name>", "Create a CI token that can publish one site", 1, createToken)
+	create.Long = "Create a CI token that can publish one site. The output has the secret and the deploy URL. The secret is shown only once."
+	create.Flags().String("expires-on", "", "Last day the token works, YYYY-MM-DD, at most one year from now (required)")
+	_ = create.MarkFlagRequired("expires-on")
+	add("delete-token <token-id>", "Revoke a CI token", 1, deleteToken)
 	return cmd
 }
 
