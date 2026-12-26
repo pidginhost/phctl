@@ -49,3 +49,8 @@ func TestServerPowerConfirmsFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestServerPowerEscapesActionInPrompt(t *testing.T) {
+	clitest.Refused(t, Cmd, []string{"server", "power", "5", "--action", "stop\r\nstart"},
+		`Run power action "stop\r\nstart" on server 5? [y/N]`)
+}

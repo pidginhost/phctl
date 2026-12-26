@@ -53,12 +53,18 @@ func Run(t *testing.T, command *cobra.Command, stdin string, respond func(Call) 
 	root.SetErr(&stderr)
 	root.SetIn(strings.NewReader(stdin))
 	root.SetArgs(append([]string{command.Name()}, args...))
+	// Never replay a command after the stub closes. Nil would parse os.Args.
+	defer root.SetArgs([]string{})
 	err = root.Execute()
 	return calls, stdout.String(), stderr.String(), err
 }
 
 func resetFlags(cmd *cobra.Command) {
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		// Setting an untouched slice flag would append its printed default.
+		if !f.Changed {
+			return
+		}
 		_ = f.Value.Set(f.DefValue)
 		f.Changed = false
 	})
