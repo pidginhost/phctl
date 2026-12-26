@@ -32,7 +32,11 @@ var fundsBalanceCmd = &cobra.Command{
 	Use:   "balance",
 	Short: "Show current account balance",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var balance client.RawFundsBalance
+		var balance struct {
+			client.RawFundsBalance `yaml:",inline"`
+			ThresholdAmount        *client.Decimal `json:"threshold_amount" yaml:"thresholdamount"`
+			ThresholdDays          *int32          `json:"threshold_days" yaml:"thresholddays"`
+		}
 		if err := client.RawGet(cmd.Context(), "/api/billing/funds/", &balance); err != nil {
 			return cmdutil.APIError("getting balance", err)
 		}
@@ -41,6 +45,8 @@ var fundsBalanceCmd = &cobra.Command{
 			tw := output.NewTabWriter(w)
 			output.PrintRow(tw, "Balance:", balance.Balance)
 			output.PrintRow(tw, "Threshold Type:", balance.ThresholdType)
+			output.PrintRow(tw, "Threshold Amount:", output.Pstr(balance.ThresholdAmount))
+			output.PrintRow(tw, "Threshold Days:", output.Pstr(balance.ThresholdDays))
 			tw.Flush()
 		})
 	},
@@ -250,7 +256,20 @@ var serviceListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all services",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		services, err := client.RawFetchAll[client.RawServiceList](cmd.Context(), "/api/billing/services/")
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		services, err := cmdutil.FetchAll(func(page int32) ([]pidginhost.ServiceList, bool, error) {
+			resp, _, err := c.BillingAPI.BillingServicesList(cmd.Context()).Page(page).Execute()
+			if err != nil {
+				return nil, false, err
+			}
+			if resp == nil {
+				return nil, false, fmt.Errorf("server returned no response page")
+			}
+			return resp.Results, resp.Next.Get() != nil, nil
+		})
 		if err != nil {
 			return cmdutil.APIError("listing services", err)
 		}
@@ -271,9 +290,20 @@ var serviceGetCmd = &cobra.Command{
 	Short: "Get service details",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var s client.RawServiceList
-		if err := client.RawGet(cmd.Context(), fmt.Sprintf("/api/billing/services/%s/", args[0]), &s); err != nil {
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		s, _, err := c.BillingAPI.BillingServicesRetrieve(cmd.Context(), args[0]).Execute()
+		if err != nil {
 			return cmdutil.APIError("getting service", err)
+		}
+		if s == nil {
+			return fmt.Errorf("getting service %s: server returned no service", args[0])
+		}
+		company := "<none>"
+		if co := s.Company.Get(); co != nil {
+			company = fmt.Sprintf("%s (ID %d)", co.Name, co.Id)
 		}
 		format := cmdutil.OutputFormat(cmd)
 		return output.Print(cmd.OutOrStdout(), format, s, func(w io.Writer) {
@@ -285,7 +315,7 @@ var serviceGetCmd = &cobra.Command{
 			output.PrintRow(tw, "Billing Cycle:", s.BillingCycle)
 			output.PrintRow(tw, "Next Invoice:", s.NextInvoice)
 			output.PrintRow(tw, "Auto Pay:", s.AutoPayment)
-			output.PrintRow(tw, "Company:", s.Company)
+			output.PrintRow(tw, "Company:", company)
 			tw.Flush()
 		})
 	},

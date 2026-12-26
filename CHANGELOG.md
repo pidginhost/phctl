@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `compute server monitoring` shows and sets email alerts and their CPU, memory and traffic thresholds, and lists past alerts.
+- `compute server update`, `set-password`, `power-status` and `traffic` change the project, SSH key and password, and show power state and monthly traffic.
+- `compute server create` can set an SSH key, firewall, extra volume and high availability. Snapshots take a description and can include memory.
+- `compute generation`, `package by-generation` and `package get` show hardware generations and their packages.
+- `compute volume update` renames, moves or grows a volume, and `volume list --server` shows the volumes of one server.
+- `compute firewall rename`, `firewall rule get` and `firewall rule update` change rule sets in place, and `network update` sets a private network gateway.
+- Gateway port forwards can keep the client address with `--preserve-client-ip`.
+- `account company` gets, creates, updates and deletes companies, `account profile update` changes your details, and `account dashboard` shows an overview.
+- `account ssh-key get` and `rename` work on one key, and `account api-token create --scope read_only` makes a read-only token.
+- `billing invoice pdf` downloads an invoice, and `billing funds notification-settings` sets the low-balance warning.
+- `billing service change-billing-cycle` and `change-company` change how often a service is billed and who is invoiced.
+- `support ticket attachment` downloads a file from a ticket, and `support ticket create` takes a priority and a service.
+- `storage bucket protect` turns destroy protection for a bucket on or off.
+- `freedns record create` can add CNAME, MX, TXT, SRV and CAA records, and `freedns record update` replaces a record.
+- `domain contacts` replaces a domain contact with a saved registrant, and `domain registrant update` changes one.
+- `domain tld get` and `domain tld catalog` show prices and rules, and `domain list --status-group` filters by status.
+- `static` manages a site: its settings, extra names, old releases, CI tokens and removal.
+- `hosting service usage` and `hosting service upgrade-options` show resource usage and larger plans.
+- `kubernetes node reboot` restarts a node after draining it, and `node operation` lists, cancels and retries node work.
+- `kubernetes cluster encryption` turns WireGuard encryption on or off and shows which workloads need a restart.
+- `kubernetes cluster upgrade-lb` and `lb-reimage` upgrade or replace the load balancer after showing the plan.
+- `kubernetes cluster create` takes features, dual stack and a hardware generation, and `pool removal` shows how a pool removal is going.
+- `email` manages email services, sending domains, credentials, inbound routes, sandbox addresses and suppressions, and shows messages and statistics.
+- `email send` sends a message with attachments. It needs an email API key in `PIDGINHOST_EMAIL_API_KEY`.
+
+### Fixed
+
+- `domain create`, `renew` and `transfer` now say so when the server does not confirm the action, so you can check before retrying.
+- `account api-token create` reports an error when the new token could not be printed.
+- `billing service list` and `billing service get` no longer fail on accounts that have services.
+- `domain renew` no longer reports an error after a successful, paid renewal.
+- `domain transfer` no longer reports an error after an accepted transfer.
+- `domain create` works again. It now needs `--registrant-id` with a saved registrant and `--nameservers`.
+- `kubernetes cluster toggle-vm-access` works again, and `--enabled` sets the state instead of flipping it.
+
 ## v0.25.1
 
 - Show hosting status and the reason for a pause separately from billing and publication in `static services` and `static sites`.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
@@ -174,6 +175,14 @@ var serverCreateCmd = &cobra.Command{
 		if serverCreateNewIPv6 && serverCreatePublicIPv6 != "" {
 			return fmt.Errorf("--new-ipv6 and --public-ipv6 are mutually exclusive")
 		}
+		flags := cmd.Flags()
+		// The API would use the ID and drop the key without a word.
+		if flags.Changed("ssh-key") && serverCreateSSHKeyID != "" {
+			return fmt.Errorf("--ssh-key and --ssh-key-id are mutually exclusive")
+		}
+		if flags.Changed("extra-volume-size") && !flags.Changed("extra-volume-product") {
+			return fmt.Errorf("--extra-volume-size needs --extra-volume-product")
+		}
 
 		c, err := client.New()
 		if err != nil {
@@ -224,6 +233,49 @@ var serverCreateCmd = &cobra.Command{
 		}
 		if userData != "" {
 			body.UserData = pidginhost.PtrString(userData)
+		}
+		body.SshPubKey = cmdutil.GivenString(flags, "ssh-key")
+		body.FwRulesSet = cmdutil.GivenString(flags, "firewall")
+		if value := cmdutil.GivenString(flags, "policy-in"); value != nil {
+			policy, err := parseFwPolicy("policy-in", *value)
+			if err != nil {
+				return err
+			}
+			body.FwPolicyIn = &policy
+		}
+		if value := cmdutil.GivenString(flags, "policy-out"); value != nil {
+			policy, err := parseFwPolicy("policy-out", *value)
+			if err != nil {
+				return err
+			}
+			body.FwPolicyOut = &policy
+		}
+		body.ExtraVolumeProduct = cmdutil.GivenString(flags, "extra-volume-product")
+		// The constructor seeds these two, so only a given flag may replace them.
+		if size := cmdutil.GivenInt32(flags, "extra-volume-size"); size != nil {
+			body.ExtraVolumeSize = size
+		}
+		if ha := givenBool(flags, "enable-ha"); ha != nil {
+			body.EnableHa = ha
+		}
+
+		// A plain create never asked, and scripts depend on that. Only the
+		// extras billed on top of the server do.
+		var extras []string
+		if body.GetEnableHa() {
+			extras = append(extras, "high availability")
+		}
+		if product := body.GetExtraVolumeProduct(); product != "" {
+			extras = append(extras, fmt.Sprintf("an extra %q volume", product))
+		}
+		if len(extras) > 0 && !cmdutil.Force(cmd) {
+			if serverCreateUserDataFile == "-" {
+				return fmt.Errorf("the startup script is piped in, so nobody can answer the confirmation: pass --force")
+			}
+			if !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf(
+				"Create the server with %s? This is billed on top of the package.", strings.Join(extras, " and "))) {
+				return nil
+			}
 		}
 
 		resp, _, err := c.CloudAPI.CloudServersCreate(cmd.Context()).ServerAddRequest(body).Execute()
@@ -624,6 +676,10 @@ var serverSnapshotCreateCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewSnapshotCreateRequest(snapshotCreateName)
+		body.Description = cmdutil.GivenString(cmd.Flags(), "description")
+		if memory := givenBool(cmd.Flags(), "include-memory"); memory != nil {
+			body.IncludeMemory = memory
+		}
 		resp, _, err := c.CloudAPI.CloudServersSnapshotsCreate(cmd.Context(), id).SnapshotCreateRequest(body).Execute()
 		if err != nil {
 			return cmdutil.APIError("creating snapshot", err)
@@ -710,6 +766,14 @@ func init() {
 	serverCreateCmd.Flags().StringVar(&serverCreateUserData, "user-data", "", "Cloud-init startup script body (Linux only, mutually exclusive with --user-data-file)")
 	serverCreateCmd.Flags().StringVar(&serverCreateUserDataFile, "user-data-file", "", "Path to cloud-init startup script (use '-' for stdin)")
 	serverCreateCmd.MarkFlagsMutuallyExclusive("user-data", "user-data-file")
+	serverCreateCmd.Flags().String("ssh-key", "", "Public SSH key text to inject; it is also saved to your account. Mutually exclusive with --ssh-key-id.")
+	serverCreateCmd.MarkFlagsMutuallyExclusive("ssh-key", "ssh-key-id")
+	serverCreateCmd.Flags().String("firewall", "", "Firewall rule set for the public interface, by ID or name")
+	serverCreateCmd.Flags().String("policy-in", "", "Default inbound policy: ACCEPT, DROP or REJECT")
+	serverCreateCmd.Flags().String("policy-out", "", "Default outbound policy: ACCEPT, DROP or REJECT")
+	serverCreateCmd.Flags().String("extra-volume-product", "", "Add a volume of this type, by ID or slug, see 'volume products' (paid)")
+	serverCreateCmd.Flags().Int32("extra-volume-size", 0, "Size of the extra volume in GB (default: the smallest the type allows)")
+	serverCreateCmd.Flags().Bool("enable-ha", false, "Restart the server on another host when its host fails (paid)")
 	serverCreateCmd.MarkFlagRequired("image")
 	serverCreateCmd.MarkFlagRequired("package")
 
@@ -732,6 +796,8 @@ func init() {
 
 	serverSnapshotCreateCmd.Flags().StringVar(&snapshotCreateName, "name", "", "Snapshot name (required)")
 	serverSnapshotCreateCmd.MarkFlagRequired("name")
+	serverSnapshotCreateCmd.Flags().String("description", "", "A note for yourself, up to 200 characters")
+	serverSnapshotCreateCmd.Flags().Bool("include-memory", false, "Save the server's memory too, so a rollback returns it running")
 
 	snapshotCmd.AddCommand(serverSnapshotListCmd)
 	snapshotCmd.AddCommand(serverSnapshotCreateCmd)

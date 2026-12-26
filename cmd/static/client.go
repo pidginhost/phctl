@@ -27,6 +27,7 @@ var (
 	validID    = regexp.MustCompile("^" + uuidPattern + "$")
 	proofValue = regexp.MustCompile("^[a-f0-9]{40}$")
 	validCode  = regexp.MustCompile("^[a-z][a-z0-9_]{0,63}$")
+	validToken = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 	label      = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 )
 
@@ -36,6 +37,9 @@ type target struct {
 	base, auth string
 	direct     bool
 	interval   time.Duration
+	command    string
+	// The name whose DNS challenge may be shown if the server asks for proof.
+	claims string
 }
 
 type options struct {
@@ -75,8 +79,14 @@ func (o *options) connect(ctx context.Context, client *http.Client, interval tim
 	safe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.http = &safe
 	c.interval = interval
+	c.command = command
 	if o.deployURL != "" {
-		if command == "sites" || command == "add" || command == "services" || o.service != 0 || o.domain != "" {
+		switch command {
+		case "deploy", "status", "releases", "activate":
+		default:
+			return c, fmt.Errorf("phctl static %s needs a signed-in PidginHost account, a site token with --deploy-url cannot do this", command)
+		}
+		if o.service != 0 || o.domain != "" {
 			return c, errors.New("use either --deploy-url or --service and --site")
 		}
 		u, err := endpoint(o.deployURL)
@@ -224,11 +234,11 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 				failure.Code, failure.Line = failure.Error, 0
 			}
 			// The one actionable DNS challenge is safe to show only for the exact
-			// domain just requested. Never echo the server's free-form error text.
-			if add, ok := body.(addRequest); ok && resp.StatusCode == http.StatusConflict &&
-				failure.Code == "txt_needed" && failure.Extra.Name == "_pidginhost-site."+add.Domain &&
+			// name just requested. Never echo the server's free-form error text.
+			if c.claims != "" && resp.StatusCode == http.StatusConflict &&
+				failure.Code == "txt_needed" && failure.Extra.Name == "_pidginhost-site."+c.claims &&
 				proofValue.MatchString(failure.Extra.Value) && !strings.Contains(c.auth, failure.Extra.Value) {
-				return 0, fmt.Errorf("add a DNS TXT record named %s with value %s, then retry phctl static add %s", failure.Extra.Name, failure.Extra.Value, add.Domain)
+				return 0, fmt.Errorf("add a DNS TXT record named %s with value %s, then retry phctl static %s %s", failure.Extra.Name, failure.Extra.Value, c.command, c.claims)
 			}
 			if detail := c.diagnostic(failure.Code, failure.Line); detail != "" {
 				return 0, fmt.Errorf("HTTP %d (%s)", resp.StatusCode, detail)

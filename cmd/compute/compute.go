@@ -18,6 +18,7 @@ func init() {
 	Cmd.AddCommand(ipv6Cmd)
 	Cmd.AddCommand(networkCmd)
 	Cmd.AddCommand(packageCmd)
+	Cmd.AddCommand(generationCmd)
 	Cmd.AddCommand(floatingIPCmd)
 	Cmd.AddCommand(gatewayCmd)
 }

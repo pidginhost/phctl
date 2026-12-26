@@ -53,6 +53,44 @@ var ipv4ListCmd = &cobra.Command{
 	},
 }
 
+func printPublicIP(cmd *cobra.Command, ip *pidginhost.PublicIPv4) error {
+	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), ip, func(w io.Writer) {
+		tw := output.NewTabWriter(w)
+		output.PrintRow(tw, "ID:", ip.Id)
+		output.PrintRow(tw, "Address:", ip.Address)
+		output.PrintRow(tw, "Gateway:", ip.Gateway)
+		output.PrintRow(tw, "Prefix:", ip.Prefix)
+		output.PrintRow(tw, "Attached:", ip.Attached)
+		output.PrintRow(tw, "Server:", ip.Server)
+		output.PrintRow(tw, "Server ID:", output.Pstr(ip.ServerId.Get()))
+		tw.Flush()
+	})
+}
+
+var ipv4GetCmd = &cobra.Command{
+	Use:   "get <id>",
+	Short: "Get one IPv4 address",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		ip, _, err := c.CloudAPI.CloudIpv4Retrieve(cmd.Context(), id).Execute()
+		if err != nil {
+			return cmdutil.APIError("getting IPv4", err)
+		}
+		if ip == nil {
+			return fmt.Errorf("getting IPv4: server returned no response")
+		}
+		return printPublicIP(cmd, ip)
+	},
+}
+
 var ipv4CreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Allocate a new IPv4 address",
@@ -180,6 +218,7 @@ func init() {
 	ipv4ReverseDNSCmd.Flags().String("hostname", "", "Set PTR record to this FQDN (omit to read current value)")
 
 	ipv4Cmd.AddCommand(ipv4ListCmd)
+	ipv4Cmd.AddCommand(ipv4GetCmd)
 	ipv4Cmd.AddCommand(ipv4CreateCmd)
 	ipv4Cmd.AddCommand(ipv4DeleteCmd)
 	ipv4Cmd.AddCommand(ipv4DetachCmd)

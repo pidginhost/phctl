@@ -154,7 +154,11 @@ func printTicketMessages(w io.Writer, messages []pidginhost.TicketMessage) {
 		fmt.Fprintf(w, "\n[%s] %s\n", m.Date, m.AuthorName)
 		fmt.Fprintln(w, m.Message)
 		if m.AttachmentFilename != "" {
-			fmt.Fprintf(w, "Attachment: %s\n", m.AttachmentFilename)
+			fmt.Fprintf(w, "Attachment: %s", m.AttachmentFilename)
+			if m.HasAttachment {
+				fmt.Fprintf(w, " (message ID %d)", m.Id)
+			}
+			fmt.Fprintln(w)
 		}
 	}
 }
@@ -192,6 +196,14 @@ func runTicketCreate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	body := *pidginhost.NewTicketCreateRequest(ticketCreateSubject, ticketCreateDept, ticketCreateMessage)
+	if cmd.Flags().Changed("priority") {
+		v, _ := cmd.Flags().GetString("priority")
+		body.SetPriority(pidginhost.TicketCreatePriorityEnum(v))
+	}
+	if cmd.Flags().Changed("service-id") {
+		v, _ := cmd.Flags().GetInt32("service-id")
+		body.SetServiceId(v)
+	}
 	resp, _, err := c.SupportAPI.SupportTicketsCreate(cmd.Context()).TicketCreateRequest(body).Execute()
 	if err != nil {
 		return cmdutil.APIError("creating ticket", err)
@@ -247,6 +259,8 @@ func init() {
 	ticketCreateCmd.Flags().StringVar(&ticketCreateSubject, "subject", "", "Ticket subject (required)")
 	ticketCreateCmd.Flags().Int32Var(&ticketCreateDept, "department", 0, "Department ID (required)")
 	ticketCreateCmd.Flags().StringVar(&ticketCreateMessage, "message", "", "Initial message (required)")
+	ticketCreateCmd.Flags().String("priority", "low", "Priority: low, medium or high")
+	ticketCreateCmd.Flags().Int32("service-id", 0, "Service the ticket is about, see: phctl billing service list")
 	ticketCreateCmd.MarkFlagRequired("subject")
 	ticketCreateCmd.MarkFlagRequired("department")
 	ticketCreateCmd.MarkFlagRequired("message")

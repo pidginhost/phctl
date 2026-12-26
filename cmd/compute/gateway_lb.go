@@ -19,24 +19,6 @@ import (
 // backends, directly (tcp, udp) or through routes that pick a pool by host
 // and path (http).
 
-// The given* helpers return a flag's value only if it was passed, which is
-// what a PATCH body needs: nil means "leave it alone".
-func givenString(flags *pflag.FlagSet, name string) *string {
-	if !flags.Changed(name) {
-		return nil
-	}
-	v, _ := flags.GetString(name)
-	return &v
-}
-
-func givenInt32(flags *pflag.FlagSet, name string) *int32 {
-	if !flags.Changed(name) {
-		return nil
-	}
-	v, _ := flags.GetInt32(name)
-	return &v
-}
-
 func givenBool(flags *pflag.FlagSet, name string) *bool {
 	if !flags.Changed(name) {
 		return nil
@@ -56,7 +38,7 @@ func givenList(flags *pflag.FlagSet, name string) []string {
 
 // givenChoice is givenString for a flag that takes one of a fixed set.
 func givenChoice(flags *pflag.FlagSet, name string, allowed ...string) (*string, error) {
-	v := givenString(flags, name)
+	v := cmdutil.GivenString(flags, name)
 	if v == nil {
 		return nil, nil
 	}
@@ -168,7 +150,7 @@ func addGatewayPoolFlags(cmd *cobra.Command) {
 // gatewayPoolBody carries only the flags that were given.
 func gatewayPoolBody(cmd *cobra.Command) (body pidginhost.PatchedGatewayBackendPoolWriteRequest, err error) {
 	flags := cmd.Flags()
-	body.Name = givenString(flags, "name")
+	body.Name = cmdutil.GivenString(flags, "name")
 	policy, err := givenChoice(flags, "policy", "round_robin", "least_request")
 	if err != nil {
 		return body, err
@@ -183,18 +165,18 @@ func gatewayPoolBody(cmd *cobra.Command) (body pidginhost.PatchedGatewayBackendP
 		return body, err
 	}
 	check := pidginhost.GatewayHealthCheckWriteRequest{
-		Path:               givenString(flags, "health-path"),
-		StatusMin:          givenInt32(flags, "health-status-min"),
-		StatusMax:          givenInt32(flags, "health-status-max"),
-		IntervalS:          givenInt32(flags, "health-interval"),
-		TimeoutS:           givenInt32(flags, "health-timeout"),
-		HealthyThreshold:   givenInt32(flags, "healthy-threshold"),
-		UnhealthyThreshold: givenInt32(flags, "unhealthy-threshold"),
+		Path:               cmdutil.GivenString(flags, "health-path"),
+		StatusMin:          cmdutil.GivenInt32(flags, "health-status-min"),
+		StatusMax:          cmdutil.GivenInt32(flags, "health-status-max"),
+		IntervalS:          cmdutil.GivenInt32(flags, "health-interval"),
+		TimeoutS:           cmdutil.GivenInt32(flags, "health-timeout"),
+		HealthyThreshold:   cmdutil.GivenInt32(flags, "healthy-threshold"),
+		UnhealthyThreshold: cmdutil.GivenInt32(flags, "unhealthy-threshold"),
 	}
 	if checkType != nil {
 		check.Type = pidginhost.GatewayHealthCheckTypeEnum(*checkType).Ptr()
 	}
-	if port := givenInt32(flags, "health-port"); port != nil {
+	if port := cmdutil.GivenInt32(flags, "health-port"); port != nil {
 		if *port == 0 {
 			check.SetPortNil()
 		} else {
@@ -391,10 +373,10 @@ func addGatewayBackendFlags(cmd *cobra.Command) {
 func gatewayBackendBody(cmd *cobra.Command) pidginhost.PatchedGatewayBackendWriteRequest {
 	flags := cmd.Flags()
 	return pidginhost.PatchedGatewayBackendWriteRequest{
-		Network: givenInt32(flags, "network"),
-		Address: givenString(flags, "address"),
-		Port:    givenInt32(flags, "port"),
-		Weight:  givenInt32(flags, "weight"),
+		Network: cmdutil.GivenInt32(flags, "network"),
+		Address: cmdutil.GivenString(flags, "address"),
+		Port:    cmdutil.GivenInt32(flags, "port"),
+		Weight:  cmdutil.GivenInt32(flags, "weight"),
 		Enabled: givenBool(flags, "enabled"),
 	}
 }
@@ -596,14 +578,14 @@ func gatewayListenerBody(cmd *cobra.Command) (body pidginhost.PatchedGatewayLBLi
 		if mode != nil {
 			body.Mode = pidginhost.GatewayLBListenerModeEnum(*mode).Ptr()
 		}
-		body.Port = givenInt32(flags, "port")
+		body.Port = cmdutil.GivenInt32(flags, "port")
 	}
-	if pool := givenInt32(flags, "pool"); pool != nil {
+	if pool := cmdutil.GivenInt32(flags, "pool"); pool != nil {
 		body.SetPool(*pool)
 	}
 	body.AllowedSources = givenList(flags, "allowed-sources")
 	body.Enabled = givenBool(flags, "enabled")
-	body.Comment = givenString(flags, "comment")
+	body.Comment = cmdutil.GivenString(flags, "comment")
 	return body, nil
 }
 
@@ -785,6 +767,7 @@ func addGatewayRouteFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSlice("hostnames", nil, "Host names to match (empty: every host)")
 	cmd.Flags().String("path-prefix", "", "Path prefix to match, literal and case-sensitive")
 	cmd.Flags().Int32("pool", 0, "Backend pool to send to")
+	cmd.Flags().Bool("redirect-https", false, "Redirect to HTTPS (the API accepts only false for now)")
 	cmd.Flags().Bool("enabled", true, "Whether the route is active")
 }
 
@@ -792,10 +775,11 @@ func addGatewayRouteFlags(cmd *cobra.Command) {
 func gatewayRouteBody(cmd *cobra.Command) pidginhost.PatchedGatewayRouteWriteRequest {
 	flags := cmd.Flags()
 	return pidginhost.PatchedGatewayRouteWriteRequest{
-		Hostnames:  givenList(flags, "hostnames"),
-		PathPrefix: givenString(flags, "path-prefix"),
-		Pool:       givenInt32(flags, "pool"),
-		Enabled:    givenBool(flags, "enabled"),
+		Hostnames:     givenList(flags, "hostnames"),
+		PathPrefix:    cmdutil.GivenString(flags, "path-prefix"),
+		Pool:          cmdutil.GivenInt32(flags, "pool"),
+		RedirectHttps: givenBool(flags, "redirect-https"),
+		Enabled:       givenBool(flags, "enabled"),
 	}
 }
 

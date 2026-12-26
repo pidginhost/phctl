@@ -115,7 +115,7 @@ var serverPowerAction string
 
 var serverPowerCmd = &cobra.Command{
 	Use:   "power <id>",
-	Short: "Manage dedicated server power (--action start|stop|restart)",
+	Short: "Manage dedicated server power (--action start|stop|restart|shutdown)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := client.New()
@@ -187,7 +187,7 @@ var serverRDNSCmd = &cobra.Command{
 }
 
 func init() {
-	serverPowerCmd.Flags().StringVar(&serverPowerAction, "action", "", "Power action: start, stop, restart (required)")
+	serverPowerCmd.Flags().StringVar(&serverPowerAction, "action", "", "Power action: start, stop, restart, shutdown (required)")
 	serverPowerCmd.MarkFlagRequired("action")
 
 	serverReinstallCmd.Flags().Int32Var(&reinstallOSID, "os-id", 0, "OS template ID (required)")

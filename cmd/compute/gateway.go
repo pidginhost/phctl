@@ -280,9 +280,9 @@ var gatewayUpdateCmd = &cobra.Command{
 		// A literal, not NewPatched...(): constructors seed defaults, and a PATCH
 		// must carry only what the operator asked to change.
 		body := pidginhost.PatchedGatewayUpdateRequest{
-			Name:               givenString(cmd.Flags(), "name"),
-			MaintenanceWeekday: givenInt32(cmd.Flags(), "maintenance-weekday"),
-			MaintenanceHour:    givenInt32(cmd.Flags(), "maintenance-hour"),
+			Name:               cmdutil.GivenString(cmd.Flags(), "name"),
+			MaintenanceWeekday: cmdutil.GivenInt32(cmd.Flags(), "maintenance-weekday"),
+			MaintenanceHour:    cmdutil.GivenInt32(cmd.Flags(), "maintenance-hour"),
 		}
 		if err := requireChange(body); err != nil {
 			return err
