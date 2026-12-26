@@ -14,6 +14,8 @@ import (
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
+
+	"github.com/pidginhost/phctl/internal/clitest"
 )
 
 func writeTestFile(t *testing.T, path, body string) error {
@@ -248,20 +250,10 @@ func TestServerCreateIPFlagsAreMutuallyExclusive(t *testing.T) {
 		{"ipv6", []string{"server", "create", "--image", "ubuntu-24.04", "--package", "starter", "--public-ipv6", "2001:db8::10", "--new-ipv6"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			restore := snapshotServerCreateState(t)
-			t.Cleanup(restore)
-
-			var out, errOut bytes.Buffer
-			Cmd.SetOut(&out)
-			Cmd.SetErr(&errOut)
-			Cmd.SetArgs(tc.args)
-			t.Cleanup(func() {
-				Cmd.SetArgs(nil)
-				Cmd.SetOut(nil)
-				Cmd.SetErr(nil)
-			})
-
-			err := Cmd.Execute()
+			calls, out, _, err := clitest.Run(t, Cmd, "", clitest.Answer(200, "{}"), tc.args...)
+			if len(calls) != 0 || out != "" {
+				t.Fatalf("conflicting flags produced %d requests and output %q", len(calls), out)
+			}
 			if err == nil {
 				t.Fatal("expected mutually-exclusive flag error, got nil")
 			}

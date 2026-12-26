@@ -328,6 +328,10 @@ var serverPowerCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Run power action %q on server %d?", serverPowerAction, id)) {
+			return nil
+		}
 		c, err := client.New()
 		if err != nil {
 			return err
