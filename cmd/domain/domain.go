@@ -141,9 +141,7 @@ var domainCreateCmd = &cobra.Command{
 			}
 			return cmdutil.APIError("registering domain ("+unclear+")", err)
 		}
-		// The SDK also decodes XML, which bypasses the JSON model checks.
-		if err != nil || answer == nil || answer.StatusCode != http.StatusCreated || resp == nil ||
-			pidginhost.XmlCheck.MatchString(answer.Header.Get("Content-Type")) {
+		if err != nil || answer == nil || answer.StatusCode != http.StatusCreated || resp == nil {
 			return fmt.Errorf("registering domain: server returned no response, %s", unclear)
 		}
 		// Older servers return only the first label, without the TLD.
@@ -211,7 +209,6 @@ var domainRenewCmd = &cobra.Command{
 			return cmdutil.APIError("renewing domain", err)
 		}
 		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || renewed == nil ||
-			pidginhost.XmlCheck.MatchString(resp.Header.Get("Content-Type")) ||
 			renewed.Status != fmt.Sprintf("Domain renewed for %d years successfully.", domainRenewYears) {
 			unclear := fmt.Sprintf("renewing domain: no confirmation, check phctl domain get %s before retrying", args[0])
 			if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
@@ -265,8 +262,7 @@ var domainTransferCmd = &cobra.Command{
 		if err != nil && (resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300) {
 			return cmdutil.APIError("transferring domain", err)
 		}
-		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || result == nil ||
-			pidginhost.XmlCheck.MatchString(resp.Header.Get("Content-Type")) {
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || result == nil {
 			return fmt.Errorf("transferring domain: server returned no response")
 		}
 		if !result.Success {

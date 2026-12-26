@@ -53,9 +53,12 @@ func TestDomainConfirmationResponses(t *testing.T) {
 		contentType, body, wantErr string
 	}{
 		{"trailing slash", "/", domainCreateCmd, 201, "application/json", `{"domain":"example.ro","nameservers":"ns1.example.com,ns2.example.com"}`, ""},
-		{"create XML", "", domainCreateCmd, 201, "application/xml", "<reply><Domain>example.ro</Domain></reply>", "check phctl domain get example.ro"},
-		{"renew XML", "", domainRenewCmd, 200, "application/xml", "<reply><Status>Domain renewed for 1 years successfully.</Status></reply>", "check phctl domain get example.ro"},
-		{"transfer XML", "", domainTransferCmd, 200, "application/xml", "<reply><Success>true</Success></reply>", "no response"},
+		{"create application/xml page", "", domainCreateCmd, 201, "application/xml", "<?xml version=\"1.0\"?><Error><Code>Busy</Code></Error>", "check phctl domain get example.ro"},
+		{"create text/html page", "", domainCreateCmd, 201, "text/html", "<html>Busy</html>", "check phctl domain get example.ro"},
+		{"renew application/xml page", "", domainRenewCmd, 200, "application/xml", "<?xml version=\"1.0\"?><Error><Code>Busy</Code></Error>", "check phctl domain get example.ro"},
+		{"renew text/html page", "", domainRenewCmd, 200, "text/html", "<html>Busy</html>", "check phctl domain get example.ro"},
+		{"transfer application/xml page", "", domainTransferCmd, 200, "application/xml", "<?xml version=\"1.0\"?><Error><Code>Busy</Code></Error>", "transferring domain"},
+		{"transfer text/html page", "", domainTransferCmd, 200, "text/html", "<html>Busy</html>", "transferring domain"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

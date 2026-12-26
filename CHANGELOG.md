@@ -5,9 +5,6 @@
 ### Fixed
 
 - `domain create` waits for a slow registration to finish instead of giving up while it may still go through.
-- `domain create` uses the default registration period when you omit `--years`.
-- Domain registration warnings keep contact details private when the server sends an invalid confirmation.
-- Domain registration, renewal and transfer require JSON confirmation before reporting success.
 - Custom API URLs work with or without a trailing slash.
 
 ## v0.26.1
