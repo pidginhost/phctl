@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -79,8 +80,31 @@ func yamlNode(dec *json.Decoder) (*yaml.Node, error) {
 	}
 	node := &yaml.Node{Kind: yaml.ScalarNode}
 	switch v := tok.(type) {
+	case nil:
+		node.Value = "null"
+	case bool:
+		node.Value = strconv.FormatBool(v)
+	case string:
+		// Node.Encode reparses a standalone YAML document, which can lose
+		// leading line breaks or interpret a literal "<<" as a merge key.
+		node.SetString(v)
+		if quoteYAMLString(v) {
+			node.Style = yaml.DoubleQuotedStyle
+		}
 	case json.Number:
 		node.Value = v.String()
+		// yaml.v3 omits redundant tags. Keep the type even when the
+		// number is outside the range of its implicit resolver.
+		switch {
+		case strings.ContainsAny(node.Value, "eE"):
+			// Some YAML 1.1 readers otherwise treat exponents as text.
+			node.Tag = "!!float"
+			node.Style = yaml.TaggedStyle
+		case strings.Contains(node.Value, "."):
+			node.Tag = "!!float"
+		default:
+			node.Tag = "!!int"
+		}
 	case json.Delim:
 		node.Kind = yaml.SequenceNode
 		if v == '{' {
@@ -95,10 +119,20 @@ func yamlNode(dec *json.Decoder) (*yaml.Node, error) {
 			node.Content = append(node.Content, child)
 		}
 		_, err = dec.Token()
-	default:
-		err = node.Encode(v)
 	}
 	return node, err
+}
+
+func quoteYAMLString(s string) bool {
+	// YAML 1.1 readers also recognize these booleans and special keys.
+	switch strings.ToLower(s) {
+	case "y", "yes", "n", "no", "on", "off", "<<", "=":
+		return true
+	}
+	// Avoid block indentation and line folding. Readers also disagree
+	// about which strings are numbers, times or dates.
+	return strings.ContainsAny(s, "\t\r\n\u0085\u2028\u2029") ||
+		(len(s) > 0 && strings.ContainsRune("0123456789.+-", rune(s[0])))
 }
 
 // Result reports the outcome of a command that returns data. Table mode writes

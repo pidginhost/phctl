@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/pidginhost/phctl/internal/output"
 )
 
@@ -54,6 +56,25 @@ func TestDecimalMarshalJSONEmpty(t *testing.T) {
 	want := `{"balance":null,"threshold_type":"auto"}`
 	if string(data) != want {
 		t.Errorf("Marshal = %s, want %s", data, want)
+	}
+}
+
+func TestDecimalKeepsNonJSONNumbersAsText(t *testing.T) {
+	for _, d := range []Decimal{"01.50", "+2", ".50", "1.", "NaN", "Inf", "0x1p2"} {
+		for format, decode := range map[output.Format]func([]byte, any) error{
+			output.FormatJSON: json.Unmarshal,
+			output.FormatYAML: yaml.Unmarshal,
+		} {
+			var out bytes.Buffer
+			if err := output.Print(&out, format, d, nil); err != nil {
+				t.Errorf("%s %q: %v", format, d, err)
+				continue
+			}
+			var got any
+			if err := decode(out.Bytes(), &got); err != nil || got != string(d) {
+				t.Errorf("%s %q became %#v (%v)", format, d, got, err)
+			}
+		}
 	}
 }
 

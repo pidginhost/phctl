@@ -41,7 +41,8 @@ func (d Decimal) MarshalJSON() ([]byte, error) {
 	if d == "" {
 		return []byte("null"), nil
 	}
-	if _, err := strconv.ParseFloat(string(d), 64); err == nil {
+	// ParseFloat also accepts non-JSON spellings like "+2" and "NaN".
+	if _, err := strconv.ParseFloat(string(d), 64); err == nil && json.Valid([]byte(d)) {
 		return []byte(string(d)), nil
 	}
 	return json.Marshal(string(d))

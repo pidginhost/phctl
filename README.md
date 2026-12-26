@@ -101,7 +101,8 @@ phctl <resource> <command> [flags]
 created object rather than a sentence. Commands whose only result is a side
 effect (`delete`, `power`, snapshot queueing), interactive prompts, and progress
 narration stay human-readable; progress goes to stderr, so stdout under
-`-o json` is safe to pipe. Both formats use the same field names.
+`-o json` is safe to pipe. YAML uses the same field names, values and types
+as JSON. If JSON shows a price as `"12.50"`, YAML keeps it as a string.
 
 ### Resources
 
