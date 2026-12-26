@@ -42,6 +42,7 @@
 - `domain transfer` no longer reports an error after an accepted transfer.
 - `domain create` works again. It now needs `--registrant-id` with a saved registrant and `--nameservers`.
 - `kubernetes cluster toggle-vm-access` works again, and `--enabled` sets the state instead of flipping it.
+- The `kubernetes http-route` help and guide no longer promise automatic certificates. HTTPS needs your own certificate.
 
 ## v0.25.1
 

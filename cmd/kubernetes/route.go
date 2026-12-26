@@ -389,7 +389,7 @@ func init() {
 	httpRouteCreateCmd.Flags().StringVar(&httpRouteNamespace, "namespace", "", "Namespace")
 	httpRouteCreateCmd.Flags().StringVar(&httpRouteBackendNS, "backend-namespace", "", "Backend service namespace (default: default)")
 	httpRouteCreateCmd.Flags().StringVar(&httpRoutePrefix, "path-prefix", "", "Path prefix (default: /)")
-	httpRouteCreateCmd.Flags().BoolVar(&httpRouteTLS, "tls", false, "Enable TLS with auto cert issuance")
+	httpRouteCreateCmd.Flags().BoolVar(&httpRouteTLS, "tls", false, "Serve over HTTPS. Needs a Gateway listener named https with your own certificate")
 	httpRouteCreateCmd.MarkFlagRequired("name")
 	httpRouteCreateCmd.MarkFlagRequired("hostname")
 	httpRouteCreateCmd.MarkFlagRequired("backend")
