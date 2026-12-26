@@ -88,7 +88,7 @@ func TestDashboard(t *testing.T) {
 	const invoice = `{"id":41,"number_proforma":"PRO-41","number_fiscal":"","status":"unpaid","invoice_type":"standard",` +
 		`"can_pay_with_funds":true,"subtotal":"10.00","vat_value":"2.10","vat_percentage":21,"total":"12.10","local_amounts":null,` +
 		`"invoice_date":"2026-12-01","due_date":"2026-12-15","payment_date":null}`
-	const hosting = `{"billing":null,"id":6,"hostname":"site.example.com","status":"active","price":"5.00","next_invoice":"2027-01-01",` +
+	const hosting = `{"billing":null,"id":6,"type":"web","panel":"cpanel","operations":["usage"],"hostname":"site.example.com","status":"active","price":"5.00","next_invoice":"2027-01-01",` +
 		`"created":"2026-01-01","billing_cycle":"Monthly","package_name":"Start","node_url":null,"username":null}`
 	clitest.RunCases(t, Cmd, []clitest.Case{
 		{

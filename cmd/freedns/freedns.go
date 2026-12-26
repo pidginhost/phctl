@@ -104,8 +104,12 @@ var domainDeactivateCmd = &cobra.Command{
 		if resp == nil {
 			return fmt.Errorf("deactivating FreeDNS: server returned no response")
 		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
-			"FreeDNS deactivated: %s\n", resp.Message)
+		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp, func(w io.Writer) {
+			fmt.Fprintf(w, "FreeDNS deactivated: %s\n", resp.Message)
+			if resp.Warning != nil {
+				fmt.Fprintf(w, "Warning: %s\n", *resp.Warning)
+			}
+		})
 	},
 }
 

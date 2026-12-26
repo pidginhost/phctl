@@ -186,7 +186,7 @@ func (f *httpRouteFields) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.namespace, "namespace", "", "Kubernetes namespace")
 	cmd.Flags().StringVar(&f.backendNS, "backend-namespace", "", "Backend service namespace")
 	cmd.Flags().StringVar(&f.prefix, "path-prefix", "", "Path prefix to match")
-	cmd.Flags().BoolVar(&f.tls, "tls", false, "Enable TLS termination")
+	cmd.Flags().BoolVar(&f.tls, "tls", false, "Serve over HTTPS. Needs a Gateway listener named https with your own certificate")
 }
 
 func (f *httpRouteFields) isSet(name string) bool {
