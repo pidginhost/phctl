@@ -102,26 +102,12 @@ var packageGetCmd = &cobra.Command{
 	},
 }
 
-// generationPackage is a package as the by-generation route sends it. The SDK
-// model holds the sizes as nullable values, which -o yaml prints as {}.
-type generationPackage struct {
-	Id           int32  `json:"id"`
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	Cpu          int32  `json:"cpu"`
-	Ram          int32  `json:"ram"`
-	DiskSize     int32  `json:"disk_size"`
-	Traffic      int32  `json:"traffic"`
-	Price        string `json:"price"`
-	PricePerHour string `json:"price_per_hour"`
-}
-
 var packageByGenerationCmd = &cobra.Command{
 	Use:   "by-generation",
 	Short: "List the packages of every hardware generation with their prices",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var packages map[string][]generationPackage
+		var packages map[string][]pidginhost.GenerationPackage
 		if err := client.RawGet(cmd.Context(), "/api/cloud/server-packages/by-generation/", &packages); err != nil {
 			return cmdutil.APIError("listing packages by generation", err)
 		}
@@ -143,7 +129,9 @@ var packageByGenerationCmd = &cobra.Command{
 			output.PrintRow(tw, "GENERATION", "ID", "NAME", "SLUG", "CPUS", "MEMORY_GB", "DISK_GB", "TRAFFIC_TB", "PRICE", "PRICE_PER_HOUR")
 			for _, generation := range slices.Sorted(maps.Keys(packages)) {
 				for _, p := range packages[generation] {
-					output.PrintRow(tw, generation, p.Id, p.Name, p.Slug, p.Cpu, p.Ram, p.DiskSize, p.Traffic, p.Price, p.PricePerHour)
+					output.PrintRow(tw, generation, p.Id, p.Name, p.Slug,
+						output.Pstr(p.Cpu.Get()), output.Pstr(p.Ram.Get()), output.Pstr(p.DiskSize.Get()), output.Pstr(p.Traffic.Get()),
+						p.Price, p.PricePerHour)
 				}
 			}
 			tw.Flush()

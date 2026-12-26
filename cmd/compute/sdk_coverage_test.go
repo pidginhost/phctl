@@ -109,6 +109,19 @@ func TestReadCommands(t *testing.T) {
 	}
 }
 
+func TestPackageByGenerationYAMLShowsSizes(t *testing.T) {
+	_, out, err := runOp(t, command(t, "package by-generation"), nil,
+		okOp(`{"general":[{"id":6,"slug":"small","name":"Small","cpu":2,"ram":null,"disk_size":50,"traffic":3,"price":"12.50","price_per_hour":"0.0186"}]}`), "yaml", "", false)
+	if err != nil {
+		t.Fatalf("RunE: %v", err)
+	}
+	for _, want := range []string{"cpu: 2\n", "ram: null\n", "disk_size: 50\n", "price: \"12.50\"\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("yaml output is missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestPackageByGenerationKeepsPricesAsSent(t *testing.T) {
 	_, out, err := runOp(t, command(t, "package by-generation"), nil,
 		okOp(`{"general":[{"id":6,"slug":"small","name":"Small","cpu":2,"ram":4,"disk_size":50,"traffic":3,"price":"12.50","price_per_hour":"0.0186"}]}`), "json", "", false)

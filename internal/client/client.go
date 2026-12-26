@@ -131,7 +131,7 @@ func expectedStatus(got int, expected []int) bool {
 // RawFetchAll paginates through a DRF list endpoint using raw HTTP,
 // bypassing SDK type mismatches (e.g. decimal strings vs float64).
 func RawFetchAll[T any](ctx context.Context, path string) ([]T, error) {
-	var all []T
+	all := []T{} // an empty list prints as [], not null
 	for page := int32(1); page <= cmdutil.MaxPages; page++ {
 		pagePath := fmt.Sprintf("%s?page=%d", path, page)
 		var resp PaginatedResponse[T]
