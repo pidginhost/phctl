@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	pidginhost "github.com/pidginhost/sdk-go"
 	"gopkg.in/yaml.v3"
 )
 
@@ -156,6 +157,124 @@ func TestPrintYAML(t *testing.T) {
 	if got["name"] != "test" {
 		t.Errorf("name = %q, want %q", got["name"], "test")
 	}
+}
+
+// YAML is the JSON document in another notation: same keys, order and digits.
+func TestPrintYAMLMatchesJSON(t *testing.T) {
+	osName := "Debian 13"
+	data := struct {
+		NextInvoice string                    `json:"next_invoice"`
+		Price       json.Number               `json:"price"`
+		OsName      pidginhost.NullableString `json:"os_name"`
+		Billing     pidginhost.NullableString `json:"billing"`
+		Ips         []string                  `json:"ips"`
+		Flags       map[string]bool           `json:"flags"`
+		Nodes       []map[string]int64        `json:"nodes"`
+		Hidden      string                    `json:"-"`
+		Note        string                    `json:"note,omitempty"`
+	}{
+		NextInvoice: "2027-01-01", Price: "42.50", OsName: *pidginhost.NewNullableString(&osName),
+		Ips: []string{}, Flags: map[string]bool{}, Hidden: "secret",
+		Nodes: []map[string]int64{{"id": 9007199254740993, "size": 2}},
+	}
+	want := `next_invoice: "2027-01-01"
+price: 42.50
+os_name: Debian 13
+billing: null
+ips: []
+flags: {}
+nodes:
+  - id: 9007199254740993
+    size: 2
+`
+	var buf bytes.Buffer
+	if err := Print(&buf, FormatYAML, data, nil); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
+	}
+}
+
+// Text that looks like another type, or needs escaping, is still that text.
+func TestPrintYAMLKeepsStrings(t *testing.T) {
+	for _, s := range []string{"", "yes", "null", "~", "123", "1.5", "0x10", "1:20", "2027-01-01", "- a", "a: b", "# a", "<&>",
+		"<<", "=", "\n", "\n\n", "\nfirst\nsecond", "\tindented\n", "a\n\tb", "a\r\nb", "\u2028line\u2029",
+		"a\nb\n", "\ta ", `a\/b"`, "\x7f\x01", "\xc2\x85", "\xf0\x9f\x98\x80", strings.Repeat("long ", 300)} {
+		var buf bytes.Buffer
+		if err := Print(&buf, FormatYAML, map[string]string{s: s}, nil); err != nil {
+			t.Errorf("%q: %v", s, err)
+			continue
+		}
+		var got map[string]any
+		if err := yaml.Unmarshal(buf.Bytes(), &got); err != nil || got[s] != any(s) {
+			t.Errorf("%q became %#v (%v):\n%s", s, got, err, buf.String())
+		}
+	}
+	// Older parsers also recognize booleans, base-60 numbers and the value key.
+	for _, s := range []string{"yes", "OFF", "n", "1:20", "=", "1e999", "2027-01-01 01:02:03+00:00"} {
+		var buf bytes.Buffer
+		if err := Print(&buf, FormatYAML, []string{s}, nil); err != nil || buf.String() != "- \""+s+"\"\n" {
+			t.Errorf("%q = %q (%v), want it quoted", s, buf.String(), err)
+		}
+	}
+}
+
+func TestPrintYAMLStaysReadable(t *testing.T) {
+	data := map[string]string{"id": "3fa85f64", "ip": "192.0.2.10", "message": "Hello,\n\nit works."}
+	want := "id: 3fa85f64\nip: 192.0.2.10\nmessage: |-\n  Hello,\n\n  it works.\n"
+	var buf bytes.Buffer
+	if err := Print(&buf, FormatYAML, data, nil); err != nil || buf.String() != want {
+		t.Errorf("got (%v):\n%s\nwant:\n%s", err, buf.String(), want)
+	}
+}
+
+func TestPrintYAMLNumberTypes(t *testing.T) {
+	// Inspect tags and digits without rounding the numbers through float64.
+	for _, tc := range []struct{ number, tag string }{
+		{"18446744073709551616", "!!int"},
+		{"-9223372036854775809", "!!int"},
+		{"1e999", "!!float"},
+		{"1.2300e-10", "!!float"},
+	} {
+		var buf bytes.Buffer
+		if err := Print(&buf, FormatYAML, json.Number(tc.number), nil); err != nil {
+			t.Fatal(err)
+		}
+		var doc yaml.Node
+		if err := yaml.Unmarshal(buf.Bytes(), &doc); err != nil {
+			t.Fatal(err)
+		}
+		if scalar := doc.Content[0]; scalar.Tag != tc.tag || scalar.Value != tc.number {
+			t.Errorf("got %s %q, want %s %q", scalar.Tag, scalar.Value, tc.tag, tc.number)
+		}
+	}
+}
+
+func TestPrintYAMLScientificNotation(t *testing.T) {
+	// YAML 1.1 readers can treat an exponent without a decimal point as text.
+	var buf bytes.Buffer
+	if err := Print(&buf, FormatYAML, []any{json.Number("1e+20"), "1e+20"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if want := "- !!float 1e+20\n- \"1e+20\"\n"; buf.String() != want {
+		t.Errorf("got %q, want %q", buf.String(), want)
+	}
+}
+
+func TestPrintYAMLErrors(t *testing.T) {
+	var buf bytes.Buffer
+	err := Print(&buf, FormatYAML, []any{1, json.Number("invalid")}, nil)
+	if err == nil || !strings.Contains(err.Error(), "encoding YAML") || buf.Len() != 0 {
+		t.Errorf("invalid number produced %q and error %v", buf.String(), err)
+	}
+
+	reader, writer := io.Pipe()
+	_ = reader.Close()
+	if err := Print(writer, FormatYAML, true, nil); err == nil {
+		t.Error("expected a write error on a closed pipe")
+	}
+	_ = writer.Close()
 }
 
 func TestPrintTable(t *testing.T) {
