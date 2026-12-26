@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `domain create` waits for a slow registration to finish instead of giving up while it may still go through.
+
 ## v0.26.1
 
 ### Fixed
