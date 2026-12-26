@@ -197,6 +197,12 @@ func TestSDKCoverageConfirmsFirst(t *testing.T) {
 		{"disable", encryptionDisableCmd, []string{"42"}, ack, "restart"},
 		{"toggle", clusterToggleVMAccessCmd, []string{"42"}, map[string]string{"enabled": "false"}, "Disable cloud VM access"},
 		{"resize", poolResizeCmd, []string{"42", "3"}, map[string]string{"size": "1", "accept-local-data-loss": "true"}, "destroyed"},
+		{"cluster create", clusterCreateCmd, nil, map[string]string{"type": "dev", "package": "vm-4"},
+			`Create a dev cluster with package "vm-4"? This is a paid resource.`},
+		{"cluster create sized", clusterCreateCmd, nil, map[string]string{"type": "dev", "package": "vm-4", "pool-size": "3"},
+			`Create a dev cluster with package "vm-4" and 3 node(s)? This is a paid resource.`},
+		{"pool create", poolCreateCmd, []string{"42"}, map[string]string{"package": "vm-4", "size": "2"},
+			`Add a pool of 2 node(s) with package "vm-4" to cluster 42? This is a paid resource.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setFlags(t, tc.cmd, tc.flags)

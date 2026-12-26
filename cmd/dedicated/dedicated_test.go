@@ -165,6 +165,52 @@ func TestServerListToleratesNullServerStatus(t *testing.T) {
 	}
 }
 
+func TestServerPowerConfirmsFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name, stdin string
+		force       bool
+		sent        int
+	}{
+		{"declined", "n\n", false, 0},
+		{"no answer", "", false, 0},
+		{"accepted", "y\n", false, 1},
+		{"forced", "", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent++
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"message":"queued"}`))
+			}))
+			t.Cleanup(server.Close)
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("PIDGINHOST_API_TOKEN", "test-token")
+			t.Setenv("PIDGINHOST_API_URL", server.URL)
+			serverPowerAction = "stop"
+			t.Cleanup(func() { serverPowerAction = "" })
+
+			root := &cobra.Command{Use: "phctl"}
+			root.PersistentFlags().BoolP("force", "f", tc.force, "")
+			child := &cobra.Command{Use: "child"}
+			root.AddCommand(child)
+			var out, prompt bytes.Buffer
+			child.SetOut(&out)
+			child.SetErr(&prompt)
+			child.SetIn(strings.NewReader(tc.stdin))
+			if err := serverPowerCmd.RunE(child, []string{"7"}); err != nil {
+				t.Fatalf("RunE: %v", err)
+			}
+			if sent != tc.sent || strings.Contains(out.String(), "queued") != (tc.sent == 1) {
+				t.Errorf("requests = %d, want %d (output %q)", sent, tc.sent, out.String())
+			}
+			if asked := strings.Contains(prompt.String(), `Run power action "stop" on dedicated server 7? [y/N]`); asked == tc.force {
+				t.Errorf("prompt = %q with force=%t", prompt.String(), tc.force)
+			}
+		})
+	}
+}
+
 func TestServerGetRejectsNullResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
