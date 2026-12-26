@@ -44,7 +44,6 @@ var uncoveredSDKOperations = map[string]string{
 	"CloudServersVolumesUpdate":                 viaVolumes,
 	"CloudVolumesUpdate":                        viaPatch,
 	"DomainDomainCheckAvailabilityRetrieve":     "same answer as the POST that domain check sends",
-	"DomainDomainCreate":                        viaRaw,
 	"DomainDomainDnsCreate":                     viaRaw,
 	"DomainDomainDnsDestroy":                    viaRaw,
 	"DomainDomainDnsList":                       viaRaw,

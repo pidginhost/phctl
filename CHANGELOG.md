@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `domain create` waits for a slow registration to finish instead of giving up while it may still go through.
+- Custom API URLs work with or without a trailing slash.
+
 ## v0.26.1
 
 ### Fixed

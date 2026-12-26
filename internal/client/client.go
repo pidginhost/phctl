@@ -33,7 +33,12 @@ func New() (*pidginhost.APIClient, error) {
 	if cfg.AuthToken == "" {
 		return nil, fmt.Errorf("no API token configured. Run 'phctl auth init' or set PIDGINHOST_API_TOKEN")
 	}
-	return pidginhost.New(cfg.AuthToken, cfg.APIURL), nil
+	baseURL := strings.TrimRight(cfg.APIURL, "/")
+	if baseURL == "" {
+		// The SDK would send the token to its default server.
+		return nil, fmt.Errorf("invalid API URL")
+	}
+	return pidginhost.New(cfg.AuthToken, baseURL), nil
 }
 
 // RawGet makes an authenticated GET request and decodes JSON into dst.

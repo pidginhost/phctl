@@ -102,9 +102,8 @@ var packageGetCmd = &cobra.Command{
 	},
 }
 
-// generationPackage is a package as the by-generation route sends it. The
-// schema wrongly describes that answer as a single ServerProduct, so the SDK
-// cannot decode it.
+// generationPackage is a package as the by-generation route sends it. The SDK
+// model holds the sizes as nullable values, which -o yaml prints as {}.
 type generationPackage struct {
 	Id           int32  `json:"id"`
 	Slug         string `json:"slug"`

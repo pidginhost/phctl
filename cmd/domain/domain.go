@@ -118,29 +118,30 @@ var domainCreateCmd = &cobra.Command{
 		if contact.Id != domainCreateRegistrant {
 			return fmt.Errorf("getting registrant %d: server returned registrant %d", domainCreateRegistrant, contact.Id)
 		}
-		body := pidginhost.DomainCreateRequest{Domain: args[0]}
-		body.SetNameservers(domainCreateNameservers)
+		who := pidginhost.DomainRegistrantRequest{
+			FirstName: contact.FirstName, LastName: contact.LastName, Company: contact.Company,
+			Address: contact.Address, City: contact.City, Region: contact.Region,
+			PostalCode: contact.PostalCode, Country: contact.Country,
+			Email: contact.Email, Phone: contact.Phone, CifCnp: contact.CifCnp, RegCom: contact.RegCom,
+		}
+		body := pidginhost.DomainCreateRequest{
+			Domain: args[0], Nameservers: domainCreateNameservers,
+			Contact: who, Technical: who, Admin: who, Billing: who,
+		}
 		if cmd.Flags().Changed("years") {
 			body.SetYears(domainCreateYears)
 		}
-		// The API requires the four contacts, but its schema omits them, so the SDK call cannot send them.
-		fields, err := body.ToMap()
-		if err != nil {
-			return err
-		}
-		for _, role := range []string{"contact", "technical", "admin", "billing"} {
-			fields[role] = contact
-		}
 		unclear := fmt.Sprintf("the domain may still be registered, check phctl domain get %s before retrying", args[0])
-		var resp *pidginhost.DomainCreate
-		if err := client.RawPost(cmd.Context(), "/api/domain/domain/", fields, &resp, http.StatusCreated); err != nil {
+		resp, answer, err := c.DomainAPI.DomainDomainCreate(cmd.Context()).DomainCreateRequest(body).Execute()
+		// A malformed 2xx can echo the registrant's personal details.
+		if err != nil && (answer == nil || answer.StatusCode < 200 || answer.StatusCode >= 300) {
 			// A 4xx explains itself, also when a registration is still pending.
-			if strings.HasPrefix(err.Error(), "HTTP 4") {
+			if answer != nil && answer.StatusCode >= 400 && answer.StatusCode < 500 {
 				return cmdutil.APIError("registering domain", err)
 			}
 			return cmdutil.APIError("registering domain ("+unclear+")", err)
 		}
-		if resp == nil {
+		if err != nil || answer == nil || answer.StatusCode != http.StatusCreated || resp == nil {
 			return fmt.Errorf("registering domain: server returned no response, %s", unclear)
 		}
 		// Older servers return only the first label, without the TLD.
@@ -202,15 +203,12 @@ var domainRenewCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewRenewDomainRequest(domainRenewYears)
-		_, resp, err := c.DomainAPI.DomainDomainRenewCreate(cmd.Context(), args[0]).RenewDomainRequest(body).Execute()
+		renewed, resp, err := c.DomainAPI.DomainDomainRenewCreate(cmd.Context(), args[0]).RenewDomainRequest(body).Execute()
 		// Only the registrar's confirmation for this period confirms payment.
 		if err != nil && resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500 {
 			return cmdutil.APIError("renewing domain", err)
 		}
-		var renewed struct {
-			Status string `json:"status"`
-		}
-		if !cmdutil.DecodeSDKBody(resp, err, http.StatusOK, &renewed) ||
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || renewed == nil ||
 			renewed.Status != fmt.Sprintf("Domain renewed for %d years successfully.", domainRenewYears) {
 			unclear := fmt.Sprintf("renewing domain: no confirmation, check phctl domain get %s before retrying", args[0])
 			if err != nil && (resp == nil || resp.StatusCode != http.StatusOK) {
@@ -259,16 +257,12 @@ var domainTransferCmd = &cobra.Command{
 			return err
 		}
 		body := *pidginhost.NewTransferRoDomainRequest(args[0], transferAuthCode)
-		_, resp, err := c.DomainAPI.DomainDomainTransferRoDomainCreate(cmd.Context()).TransferRoDomainRequest(body).Execute()
-		// A 200 carries only a success flag, which the SDK model rejects.
+		result, resp, err := c.DomainAPI.DomainDomainTransferRoDomainCreate(cmd.Context()).TransferRoDomainRequest(body).Execute()
 		// An unexpected success body may echo the transfer code.
 		if err != nil && (resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300) {
 			return cmdutil.APIError("transferring domain", err)
 		}
-		var result *struct {
-			Success bool `json:"success" yaml:"success"`
-		}
-		if !cmdutil.DecodeSDKBody(resp, err, http.StatusOK, &result) || result == nil {
+		if err != nil || resp == nil || resp.StatusCode != http.StatusOK || result == nil {
 			return fmt.Errorf("transferring domain: server returned no response")
 		}
 		if !result.Success {
