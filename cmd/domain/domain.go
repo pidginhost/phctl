@@ -143,9 +143,9 @@ var domainCreateCmd = &cobra.Command{
 		if resp == nil {
 			return fmt.Errorf("registering domain: server returned no response, %s", unclear)
 		}
-		// Registration returns only the first label, without the TLD.
+		// Older servers return only the first label, without the TLD.
 		label, _, _ := strings.Cut(strings.Trim(strings.TrimSpace(args[0]), "."), ".")
-		if !cmdutil.MatchesDNSName(label, resp.Domain) {
+		if !cmdutil.MatchesDNSName(args[0], resp.Domain) && !cmdutil.MatchesDNSName(label, resp.Domain) {
 			return fmt.Errorf("registering domain: no matching confirmation, %s", unclear)
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,

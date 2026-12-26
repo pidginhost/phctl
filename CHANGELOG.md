@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `domain create` no longer reports a paid registration as unconfirmed when the API answers with the full domain name.
+
 ## v0.26.0
 
 ### Added
