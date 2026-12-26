@@ -220,6 +220,15 @@ func TestPrintYAMLKeepsStrings(t *testing.T) {
 	}
 }
 
+func TestPrintYAMLStaysReadable(t *testing.T) {
+	data := map[string]string{"id": "3fa85f64", "ip": "192.0.2.10", "message": "Hello,\n\nit works."}
+	want := "id: 3fa85f64\nip: 192.0.2.10\nmessage: |-\n  Hello,\n\n  it works.\n"
+	var buf bytes.Buffer
+	if err := Print(&buf, FormatYAML, data, nil); err != nil || buf.String() != want {
+		t.Errorf("got (%v):\n%s\nwant:\n%s", err, buf.String(), want)
+	}
+}
+
 func TestPrintYAMLNumberTypes(t *testing.T) {
 	// Inspect tags and digits without rounding the numbers through float64.
 	for _, tc := range []struct{ number, tag string }{

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/netip"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -129,10 +130,14 @@ func quoteYAMLString(s string) bool {
 	case "y", "yes", "n", "no", "on", "off", "<<", "=":
 		return true
 	}
-	// Avoid block indentation and line folding. Readers also disagree
-	// about which strings are numbers, times or dates.
-	return strings.ContainsAny(s, "\t\r\n\u0085\u2028\u2029") ||
-		(len(s) > 0 && strings.ContainsRune("0123456789.+-", rune(s[0])))
+	if ip, err := netip.ParseAddr(s); err == nil && ip.Is4() {
+		return false
+	}
+	// A text block cannot hold these safely. Readers also disagree about
+	// which strings are numbers, times or dates.
+	return strings.ContainsAny(s, "\t\r\u0085\u2028\u2029") ||
+		strings.HasPrefix(s, "\n") || strings.HasPrefix(s, " ") ||
+		strings.Trim(s, "0123456789.:+-_eETtZz ") == ""
 }
 
 // Result reports the outcome of a command that returns data. Table mode writes

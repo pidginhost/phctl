@@ -6,8 +6,7 @@
 
 - `-o yaml` shows the values of optional fields instead of `{}`, and names fields as `-o json` does. Update scripts that read the old YAML names.
 - `-o json` prints an empty list as `[]` instead of `null`.
-- `-o yaml` preserves line breaks, tabs and text that looks like a number or a special YAML key.
-- JSON and YAML output keep amounts such as `+2` and `01.50` as text.
+- `-o yaml` keeps text that starts with a tab or a line break.
 
 ## v0.27.0
 
