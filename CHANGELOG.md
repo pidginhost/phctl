@@ -4,7 +4,7 @@
 
 ### Changed
 
-- `dedicated server power`, `kubernetes cluster create` and `kubernetes pool create` now ask before they run. Add `--force` in scripts.
+- `compute server power`, `dedicated server power`, `kubernetes cluster create` and `kubernetes pool create` now ask before they run. Add `--force` in scripts.
 
 ## v0.26.2
 
