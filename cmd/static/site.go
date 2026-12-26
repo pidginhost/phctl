@@ -40,7 +40,7 @@ func (c target) readSite(ctx context.Context, method string, body any) (siteDeta
 
 func (s siteDetail) print(cmd *cobra.Command) error {
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), s, func(w io.Writer) {
-		state, reason := s.Hosting.columns()
+		state, reason := s.Hosting.Columns()
 		spa := s.SPA
 		if s.SPAFromFile {
 			spa += " (overridden by pidgin.toml)"

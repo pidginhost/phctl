@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
@@ -470,6 +471,53 @@ var serverDetachIPv4Cmd = &cobra.Command{
 	},
 }
 
+var generationSlug = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+var serverModifyGenerationCmd = &cobra.Command{
+	Use:   "modify-generation <server-id>",
+	Short: "Move a server from shared to dedicated vCPUs",
+	Long: "Move a server from shared to dedicated vCPUs and keep its package.\n" +
+		"A running server stays online during the move, then restarts once.\n" +
+		"A stopped server stays stopped. The new price applies after the move.\n" +
+		"This cannot be reversed.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		generation, err := cmd.Flags().GetString("generation")
+		if err != nil {
+			return err
+		}
+		if !generationSlug.MatchString(generation) {
+			return fmt.Errorf("--generation must be a hardware generation slug")
+		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf(
+			"Move server %d to generation %s? A running server restarts once. A stopped server stays stopped. "+
+				"The new price applies after the move. This cannot be reversed.", id, generation)) {
+			return nil
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		resp, _, err := c.CloudAPI.CloudServersModifyGenerationCreate(cmd.Context(), id).
+			ServerGenerationUpgradeRequest(*pidginhost.NewServerGenerationUpgradeRequest(generation)).Execute()
+		if err != nil {
+			return cmdutil.APIError("changing generation", err)
+		}
+		if resp == nil {
+			return fmt.Errorf("changing generation: server returned no response")
+		}
+		if !resp.Upgrading {
+			return fmt.Errorf("changing generation: the move did not start")
+		}
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
+			"Server %d is moving to generation %s. A running server restarts once at the end. A stopped server stays stopped.\n", id, generation)
+	},
+}
+
 var serverResizePackage string
 
 var serverResizeCmd = &cobra.Command{
@@ -813,6 +861,9 @@ func init() {
 	serverCmd.AddCommand(serverAttachIPv4Cmd)
 	serverResizeCmd.Flags().StringVar(&serverResizePackage, "package", "", "Target package ID or slug (required)")
 	serverCmd.AddCommand(serverResizeCmd)
+	serverModifyGenerationCmd.Flags().String("generation", "", "Dedicated-CPU generation slug, see: phctl compute generation list (required)")
+	serverModifyGenerationCmd.MarkFlagRequired("generation")
+	serverCmd.AddCommand(serverModifyGenerationCmd)
 	serverCmd.AddCommand(serverDetachIPv4Cmd)
 	serverCmd.AddCommand(serverDetachIPv6Cmd)
 	serverCmd.AddCommand(serverAttachIPv6Cmd)

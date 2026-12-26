@@ -117,17 +117,16 @@ kubectl get pods -n demo
 kubectl get svc -n demo
 ```
 
-## Step 5: Expose via HTTP Route (with TLS)
+## Step 5: Expose via HTTP Route
 
 ```bash
-# Create an HTTP route with automatic TLS certificate
+# Create an HTTP route
 phctl k8s http-route create $CLUSTER_ID \
   --name nginx-route \
   --hostname app.example.com \
   --backend nginx \
   --port 80 \
-  --namespace demo \
-  --tls
+  --namespace demo
 
 # Verify the route
 phctl k8s http-route list $CLUSTER_ID
@@ -135,6 +134,9 @@ phctl k8s http-route list $CLUSTER_ID
 
 Make sure your DNS A record for `app.example.com` points to the cluster's
 IPv4 address (visible in `phctl k8s cluster get $CLUSTER_ID`).
+
+Routes use plain HTTP by default. To serve HTTPS, first add a Gateway listener
+named `https` with your own certificate, then create the route with `--tls`.
 
 ### TCP/UDP routes
 
@@ -259,8 +261,7 @@ phctl k8s http-route create "$CLUSTER_ID" \
   --hostname "ci-${CI_COMMIT_SHORT_SHA}.example.com" \
   --backend myapp \
   --port 8080 \
-  --namespace default \
-  --tls
+  --namespace default
 
 # Run tests against the deployment...
 # kubectl run tests ...

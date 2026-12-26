@@ -163,15 +163,35 @@ type RawCluster struct {
 
 // --- Hosting ---
 
+type HostingStatus struct {
+	State     string  `json:"state" yaml:"state"`
+	Reason    *string `json:"reason" yaml:"reason"`
+	CheckedAt *string `json:"checked_at" yaml:"checked_at"`
+}
+
+func (h *HostingStatus) Columns() (string, string) {
+	if h == nil || h.State == "" {
+		return "unknown", "-"
+	}
+	if h.Reason == nil || *h.Reason == "" {
+		return h.State, "-"
+	}
+	return h.State, *h.Reason
+}
+
 type RawHostingService struct {
-	Id           int32   `json:"id"`
-	Hostname     string  `json:"hostname"`
-	Status       string  `json:"status"`
-	Price        Decimal `json:"price"`
-	NextInvoice  string  `json:"next_invoice"`
-	Created      string  `json:"created"`
-	BillingCycle string  `json:"billing_cycle"`
-	PackageName  string  `json:"package_name"`
-	NodeUrl      string  `json:"node_url"`
-	Username     string  `json:"username"`
+	Id           int32          `json:"id"`
+	Type         string         `json:"type"`
+	Panel        string         `json:"panel"`
+	Operations   []string       `json:"operations" yaml:"operations"`
+	Hosting      *HostingStatus `json:"hosting,omitempty" yaml:"hosting,omitempty"`
+	Hostname     string         `json:"hostname"`
+	Status       string         `json:"status"`
+	Price        Decimal        `json:"price"`
+	NextInvoice  string         `json:"next_invoice"`
+	Created      string         `json:"created"`
+	BillingCycle string         `json:"billing_cycle"`
+	PackageName  string         `json:"package_name"`
+	NodeUrl      string         `json:"node_url"`
+	Username     string         `json:"username"`
 }
