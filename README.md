@@ -101,7 +101,7 @@ phctl <resource> <command> [flags]
 created object rather than a sentence. Commands whose only result is a side
 effect (`delete`, `power`, snapshot queueing), interactive prompts, and progress
 narration stay human-readable; progress goes to stderr, so stdout under
-`-o json` is safe to pipe.
+`-o json` is safe to pipe. Both formats use the same field names.
 
 ### Resources
 

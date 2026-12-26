@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	pidginhost "github.com/pidginhost/sdk-go"
 	"gopkg.in/yaml.v3"
 )
 
@@ -155,6 +156,64 @@ func TestPrintYAML(t *testing.T) {
 	}
 	if got["name"] != "test" {
 		t.Errorf("name = %q, want %q", got["name"], "test")
+	}
+}
+
+// YAML is the JSON document in another notation: same keys, order and digits.
+func TestPrintYAMLMatchesJSON(t *testing.T) {
+	osName := "Debian 13"
+	data := struct {
+		NextInvoice string                    `json:"next_invoice"`
+		Price       json.Number               `json:"price"`
+		OsName      pidginhost.NullableString `json:"os_name"`
+		Billing     pidginhost.NullableString `json:"billing"`
+		Ips         []string                  `json:"ips"`
+		Flags       map[string]bool           `json:"flags"`
+		Nodes       []map[string]int64        `json:"nodes"`
+		Hidden      string                    `json:"-"`
+		Note        string                    `json:"note,omitempty"`
+	}{
+		NextInvoice: "2027-01-01", Price: "42.50", OsName: *pidginhost.NewNullableString(&osName),
+		Ips: []string{}, Flags: map[string]bool{}, Hidden: "secret",
+		Nodes: []map[string]int64{{"id": 9007199254740993, "size": 2}},
+	}
+	want := `next_invoice: "2027-01-01"
+price: 42.50
+os_name: Debian 13
+billing: null
+ips: []
+flags: {}
+nodes:
+  - id: 9007199254740993
+    size: 2
+`
+	var buf bytes.Buffer
+	if err := Print(&buf, FormatYAML, data, nil); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
+	}
+}
+
+// Text that looks like another type, or needs escaping, is still that text.
+func TestPrintYAMLKeepsStrings(t *testing.T) {
+	for _, s := range []string{"", "yes", "null", "~", "123", "1.5", "0x10", "1:20", "2027-01-01", "- a", "a: b", "# a", "<&>",
+		"a\nb\n", "\ta ", `a\/b"`, "\x7f\x01", "\xc2\x85", "\xf0\x9f\x98\x80", strings.Repeat("long ", 300)} {
+		var buf bytes.Buffer
+		if err := Print(&buf, FormatYAML, map[string]string{s: s}, nil); err != nil {
+			t.Errorf("%q: %v", s, err)
+			continue
+		}
+		var got map[string]any
+		if err := yaml.Unmarshal(buf.Bytes(), &got); err != nil || got[s] != any(s) {
+			t.Errorf("%q became %#v (%v):\n%s", s, got, err, buf.String())
+		}
+	}
+	// Older parsers read a bare yes as true.
+	var buf bytes.Buffer
+	if err := Print(&buf, FormatYAML, []string{"yes"}, nil); err != nil || buf.String() != "- \"yes\"\n" {
+		t.Errorf("yes = %q (%v), want it quoted", buf.String(), err)
 	}
 }
 

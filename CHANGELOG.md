@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `-o yaml` shows the values of optional fields instead of `{}`, and names fields as `-o json` does. Update scripts that read the old YAML names.
+- `-o json` prints an empty list as `[]` instead of `null`.
+
 ## v0.27.0
 
 ### Changed

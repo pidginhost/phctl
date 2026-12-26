@@ -33,9 +33,9 @@ var fundsBalanceCmd = &cobra.Command{
 	Short: "Show current account balance",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		var balance struct {
-			client.RawFundsBalance `yaml:",inline"`
-			ThresholdAmount        *client.Decimal `json:"threshold_amount" yaml:"thresholdamount"`
-			ThresholdDays          *int32          `json:"threshold_days" yaml:"thresholddays"`
+			client.RawFundsBalance
+			ThresholdAmount *client.Decimal `json:"threshold_amount"`
+			ThresholdDays   *int32          `json:"threshold_days"`
 		}
 		if err := client.RawGet(cmd.Context(), "/api/billing/funds/", &balance); err != nil {
 			return cmdutil.APIError("getting balance", err)

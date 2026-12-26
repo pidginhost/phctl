@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,15 +48,57 @@ func Print(out io.Writer, format Format, data any, tableFunc func(w io.Writer)) 
 			return fmt.Errorf("encoding JSON: %w", err)
 		}
 	case FormatYAML:
+		doc, err := json.Marshal(data)
+		if err != nil {
+			return fmt.Errorf("encoding YAML: %w", err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(doc))
+		dec.UseNumber()
+		node, err := yamlNode(dec)
+		if err != nil {
+			return fmt.Errorf("encoding YAML: %w", err)
+		}
 		enc := yaml.NewEncoder(out)
 		enc.SetIndent(2)
-		if err := enc.Encode(data); err != nil {
+		if err := enc.Encode(node); err != nil {
 			return fmt.Errorf("encoding YAML: %w", err)
 		}
 	default:
 		tableFunc(out)
 	}
 	return nil
+}
+
+// yamlNode reads the next JSON value as YAML. Only encoding/json knows the SDK
+// models: encoded directly, yaml.v3 renames their keys and prints every
+// nullable field as {}.
+func yamlNode(dec *json.Decoder) (*yaml.Node, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	node := &yaml.Node{Kind: yaml.ScalarNode}
+	switch v := tok.(type) {
+	case json.Number:
+		node.Value = v.String()
+	case json.Delim:
+		node.Kind = yaml.SequenceNode
+		if v == '{' {
+			node.Kind = yaml.MappingNode
+		}
+		// Both kinds list their content flat; a mapping alternates key and value.
+		for dec.More() {
+			child, err := yamlNode(dec)
+			if err != nil {
+				return nil, err
+			}
+			node.Content = append(node.Content, child)
+		}
+		_, err = dec.Token()
+	default:
+		err = node.Encode(v)
+	}
+	return node, err
 }
 
 // Result reports the outcome of a command that returns data. Table mode writes

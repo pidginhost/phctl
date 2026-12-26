@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Decimal handles API fields that return decimal values as quoted strings
@@ -47,23 +45,6 @@ func (d Decimal) MarshalJSON() ([]byte, error) {
 		return []byte(string(d)), nil
 	}
 	return json.Marshal(string(d))
-}
-
-// MarshalYAML emits the exact decimal string as an unquoted YAML scalar,
-// preserving the original precision (e.g. "42.50" stays 42.50, not 42.5).
-func (d Decimal) MarshalYAML() (interface{}, error) {
-	if d == "" {
-		return nil, nil
-	}
-	// Validate it is actually numeric; if not, fall back to plain string.
-	if _, err := strconv.ParseFloat(string(d), 64); err != nil {
-		return string(d), nil
-	}
-	return &yaml.Node{
-		Kind:  yaml.ScalarNode,
-		Tag:   "!!float",
-		Value: string(d),
-	}, nil
 }
 
 func (d Decimal) String() string {

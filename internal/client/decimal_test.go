@@ -1,10 +1,11 @@
 package client
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/pidginhost/phctl/internal/output"
 )
 
 func TestDecimalUnmarshalJSONString(t *testing.T) {
@@ -56,18 +57,19 @@ func TestDecimalMarshalJSONEmpty(t *testing.T) {
 	}
 }
 
-func TestDecimalMarshalYAML(t *testing.T) {
-	bal := RawFundsBalance{Balance: "42.50", ThresholdType: "auto"}
-	data, err := yaml.Marshal(bal)
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
+func TestDecimalYAMLOutput(t *testing.T) {
 	// YAML should render decimal as an unquoted number preserving exact
 	// precision: 42.50 not 42.5.
-	// yaml.v3 uses lowercased Go field names (no yaml tags on this struct).
-	got := string(data)
-	if got != "balance: 42.50\nthresholdtype: auto\n" {
-		t.Errorf("YAML = %q, want %q", got, "balance: 42.50\nthresholdtype: auto\n")
+	for balance, want := range map[Decimal]string{
+		"42.50": "balance: 42.50\nthreshold_type: auto\n",
+		"":      "balance: null\nthreshold_type: auto\n",
+		"n/a":   "balance: n/a\nthreshold_type: auto\n",
+	} {
+		var out bytes.Buffer
+		bal := RawFundsBalance{Balance: balance, ThresholdType: "auto"}
+		if err := output.Print(&out, output.FormatYAML, bal, nil); err != nil || out.String() != want {
+			t.Errorf("YAML = %q (%v), want %q", out.String(), err, want)
+		}
 	}
 }
 

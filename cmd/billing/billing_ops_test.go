@@ -51,8 +51,20 @@ func TestFundsBalanceShowsThreshold(t *testing.T) {
 		{Name: "table", Args: []string{"funds", "balance"}, Want: get, Reply: reply, WantOut: []string{"Balance: 10.0000", "Threshold Amount: 25.50", "Threshold Days: <none>"}},
 		{Name: "json", Args: []string{"funds", "balance", "-o", "json"}, Want: get, Reply: reply,
 			WantOut: []string{`"balance": 10.0000, "threshold_type": "fixed", "threshold_amount": 25.50, "threshold_days": null`}},
-		{Name: "yaml", Args: []string{"funds", "balance", "-o", "yaml"}, Want: get, Reply: reply, WantOut: []string{"balance: 10.0000 thresholdtype: fixed"}},
+		{Name: "yaml", Args: []string{"funds", "balance", "-o", "yaml"}, Want: get, Reply: reply, WantOut: []string{"balance: 10.0000 threshold_type: fixed threshold_amount: 25.50 threshold_days: null"}},
 	})
+}
+
+func TestEmptyListIsNotNull(t *testing.T) {
+	empty := clitest.Answer(200, `{"count":0,"next":null,"previous":null,"results":[]}`)
+	for _, list := range [][]string{{"funds", "log"}, {"deposit", "list"}} {
+		for _, format := range []string{"json", "yaml"} {
+			_, out, _, err := clitest.Run(t, Cmd, "", empty, append(list, "-o", format)...)
+			if err != nil || out != "[]\n" {
+				t.Errorf("%v -o %s = %q (%v), want []", list, format, out, err)
+			}
+		}
+	}
 }
 
 // auto_payment is a boolean and company an object or null on the wire.
