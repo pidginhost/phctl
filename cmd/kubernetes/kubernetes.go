@@ -102,6 +102,14 @@ var clusterCreateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		nodes := ""
+		if clusterCreateSize > 0 {
+			nodes = fmt.Sprintf(" and %d node(s)", clusterCreateSize)
+		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Create a %q cluster with package %q%s? This is a paid resource.", clusterCreateType, clusterCreatePkg, nodes)) {
+			return nil
+		}
 		c, err := newClient()
 		if err != nil {
 			return err
@@ -502,6 +510,10 @@ var poolCreateCmd = &cobra.Command{
 		id, err := cmdutil.ParseInt32(args[0])
 		if err != nil {
 			return err
+		}
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Add a pool of %d node(s) with package %q to cluster %d? This is a paid resource.", poolCreateSize, poolCreatePkg, id)) {
+			return nil
 		}
 		c, err := newClient()
 		if err != nil {

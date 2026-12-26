@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/pidginhost/phctl/internal/clitest"
 )
 
 func TestDedicatedCommandStructure(t *testing.T) {
@@ -163,6 +165,50 @@ func TestServerListToleratesNullServerStatus(t *testing.T) {
 	if !strings.Contains(out, "metal-1") {
 		t.Errorf("output %q missing the server", out)
 	}
+}
+
+func TestServerPowerConfirmsFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, stdin string
+		force               bool
+		sent                int
+	}{
+		{"declined", "stop", "n\n", false, 0},
+		{"no answer", "stop", "", false, 0},
+		{"accepted", "stop", "y\n", false, 1},
+		{"forced", "stop", "", true, 1},
+		{"start", "start", "n\n", false, 0},
+		{"restart", "restart", "y\n", false, 1},
+		{"shutdown", "shutdown", "", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := []string{"server", "power", "7", "--action", tc.action}
+			wantPrompt := `Run power action "` + tc.action + `" on dedicated server "7"? [y/N]: `
+			if tc.force {
+				args = append(args, "--force")
+				wantPrompt = ""
+			}
+			calls, out, prompt, err := clitest.Run(t, Cmd, tc.stdin, clitest.Answer(200, `{"message":"queued"}`), args...)
+			if err != nil || len(calls) != tc.sent || prompt != wantPrompt {
+				t.Fatalf("err = %v, requests = %d, prompt = %q, want %d and %q", err, len(calls), prompt, tc.sent, wantPrompt)
+			}
+			if tc.sent == 0 {
+				if out != "" {
+					t.Errorf("declined action printed %q", out)
+				}
+				return
+			}
+			want := clitest.Call{Method: "POST", Path: "/api/dedicated/servers/7/power/", Body: `{"action":"` + tc.action + `"}`}
+			if calls[0] != want || !strings.Contains(out, "queued") {
+				t.Errorf("request = %+v, want %+v and queued output, got %q", calls[0], want, out)
+			}
+		})
+	}
+}
+
+func TestServerPowerEscapesIDInPrompt(t *testing.T) {
+	clitest.Refused(t, Cmd, []string{"server", "power", "7\r\n8", "--action", "start"},
+		`Run power action "start" on dedicated server "7\r\n8"? [y/N]`)
 }
 
 func TestServerGetRejectsNullResponse(t *testing.T) {
