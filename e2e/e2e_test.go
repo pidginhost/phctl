@@ -122,7 +122,7 @@ func TestE2E_ComputeServerLifecycle(t *testing.T) {
 	}
 
 	image := envOrDefault("PHCTL_TEST_IMAGE", "ubuntu24")
-	pkg := envOrDefault("PHCTL_TEST_PACKAGE", "cloudv-0")
+	pkg := envOrDefault("PHCTL_TEST_PACKAGE", "cloudv-1")
 	password := envOrDefault("PHCTL_TEST_PASSWORD", fmt.Sprintf("E2e!T3st%d", time.Now().UnixNano()%100000))
 	hostname := fmt.Sprintf("e2e-test-%d", time.Now().UnixNano()%100000)
 	provisionTimeout := 5 * time.Minute
