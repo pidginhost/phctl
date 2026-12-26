@@ -221,11 +221,12 @@ phctl k8s tcp-route create 42 --name pg --port 5432 \
 
 # Domain management
 phctl domain registrant list                  # the saved contacts to register with
+# Omit --years to use the default registration period.
 phctl domain create example.ro --years 1 --registrant-id 12 \
   --nameservers ns1.example.com,ns2.example.com
 phctl domain check example.ro
 phctl domain renew example.ro --years 2 -o json
-# If registration or renewal is uncertain, check the domain before retrying.
+# If the API does not confirm registration or renewal, check the domain before retrying.
 phctl domain get example.ro
 
 # Hosting lists web services by default. Use --type all to include static services.

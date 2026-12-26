@@ -44,6 +44,16 @@ func TestNewWithToken(t *testing.T) {
 	}
 }
 
+func TestNewDoesNotDefaultToProductionForSlashOnlyURL(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PIDGINHOST_API_TOKEN", "test-token")
+	t.Setenv("PIDGINHOST_API_URL", "/")
+	c, err := New()
+	if err == nil && c.GetConfig().Servers[0].URL != "/" {
+		t.Fatal("invalid custom URL selected another server")
+	}
+}
+
 func TestNewWithConfigFile(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)

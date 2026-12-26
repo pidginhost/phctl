@@ -124,6 +124,7 @@ func TestDomainCreateSendsNameserversAndContacts(t *testing.T) {
 	if err := json.Unmarshal([]byte(registrantJSON), &contact); err != nil {
 		t.Fatal(err)
 	}
+	delete(contact, "id")
 	want := map[string]any{
 		"domain": "example.ro", "nameservers": "ns1.example.com,ns2.example.com", "years": 2.0,
 		"contact": contact, "technical": contact, "admin": contact, "billing": contact,
@@ -206,7 +207,9 @@ func TestDomainCreateFailures(t *testing.T) {
 		unclear bool
 	}{
 		{"refused", 400, `["You need 10 funds"]`, "You need 10 funds", false},
-		{"no answer", 504, "", "HTTP 504", true},
+		{"no answer", 504, "", "504 Gateway Timeout", true},
+		{"wrong status", 200, `{"domain":"example.ro","nameservers":"ns1.example.com,ns2.example.com","years":1}`, "check phctl domain get example.ro", true},
+		{"nameless", 201, `{"years":1}`, "check phctl domain get example.ro", true},
 		{"null", 201, "null", "check phctl domain get example.ro", true},
 		{"empty", 201, "", "check phctl domain get example.ro", true},
 	} {
@@ -241,7 +244,6 @@ func TestDomainUnconfirmedActionsSendNothing(t *testing.T) {
 	}
 }
 
-// The renew route answers with a status text, not with the years of the schema.
 func TestDomainRenewAcceptsTheRealAnswer(t *testing.T) {
 	calls, out, err := execute(t, true, "", answer(200, `{"status":"Domain renewed for 2 years successfully."}`),
 		"renew", "example.ro", "--years", "2")
@@ -269,7 +271,6 @@ func TestDomainRenewFailures(t *testing.T) {
 	}
 }
 
-// The transfer route answers with a success flag, not with the domain of the schema.
 func TestDomainTransferReadsTheSuccessFlag(t *testing.T) {
 	for _, tc := range []struct {
 		code          int
@@ -279,6 +280,7 @@ func TestDomainTransferReadsTheSuccessFlag(t *testing.T) {
 		{200, `{"success":false}`, "did not accept"},
 		{200, "null", "no response"},
 		{200, "", "no response"},
+		{200, `{"auth_code":"example-code"}`, "no response"},
 		{400, `["Invalid domain name"]`, "Invalid domain name"},
 	} {
 		calls, out, err := execute(t, true, "", answer(tc.code, tc.payload), "transfer", "example.ro", "--auth-code", "code")
