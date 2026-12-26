@@ -133,6 +133,21 @@ func TestDomainCreateSendsNameserversAndContacts(t *testing.T) {
 	}
 }
 
+// The API used to answer with the first label only and now sends the full name.
+func TestDomainCreateAcceptsBothAnsweredNames(t *testing.T) {
+	for name, ok := range map[string]bool{"example": true, "example.ro": true, "example.com": false, "other.ro": false} {
+		_, out, err := execute(t, true, "", func(c call) (int, string) {
+			if c.method == http.MethodGet {
+				return 200, registrantJSON
+			}
+			return 201, `{"domain":"` + name + `","nameservers":"ns1.example.com,ns2.example.com","years":1}`
+		}, "create", "example.ro", "--nameservers", "ns1.example.com,ns2.example.com", "--registrant-id", "12")
+		if (err == nil) != ok || (out == "Domain registered: example.ro\n") != ok {
+			t.Errorf("%s: out = %q, err = %v, want success %v", name, out, err, ok)
+		}
+	}
+}
+
 func TestDomainCreateFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
