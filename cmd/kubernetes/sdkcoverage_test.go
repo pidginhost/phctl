@@ -197,6 +197,14 @@ func TestSDKCoverageConfirmsFirst(t *testing.T) {
 		{"disable", encryptionDisableCmd, []string{"42"}, ack, "restart"},
 		{"toggle", clusterToggleVMAccessCmd, []string{"42"}, map[string]string{"enabled": "false"}, "Disable cloud VM access"},
 		{"resize", poolResizeCmd, []string{"42", "3"}, map[string]string{"size": "1", "accept-local-data-loss": "true"}, "destroyed"},
+		{"cluster create", clusterCreateCmd, nil, map[string]string{"type": "dev", "package": "vm-4"},
+			`Create a "dev" cluster with package "vm-4"? This is a paid resource.`},
+		{"cluster create sized", clusterCreateCmd, nil, map[string]string{"type": "dev", "package": "vm-4", "pool-size": "3"},
+			`Create a "dev" cluster with package "vm-4" and 3 node(s)? This is a paid resource.`},
+		{"cluster type with newline", clusterCreateCmd, nil, map[string]string{"type": "dev\r\nprod", "package": "vm-4"},
+			`Create a "dev\r\nprod" cluster with package "vm-4"? This is a paid resource.`},
+		{"pool create", poolCreateCmd, []string{"42"}, map[string]string{"package": "vm-4", "size": "2"},
+			`Add a pool of 2 node(s) with package "vm-4" to cluster 42? This is a paid resource.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setFlags(t, tc.cmd, tc.flags)
@@ -206,6 +214,44 @@ func TestSDKCoverageConfirmsFirst(t *testing.T) {
 			}
 			if !strings.Contains(errOut, "[y/N]") || !strings.Contains(errOut, tc.want) {
 				t.Errorf("prompt = %q, want it to say %q", errOut, tc.want)
+			}
+		})
+	}
+}
+
+func TestCreateConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cmd   *cobra.Command
+		args  []string
+		flags map[string]string
+		path  string
+	}{
+		{"cluster", clusterCreateCmd, nil, map[string]string{"type": "dev", "package": "vm-4", "pool-size": "3"},
+			"/api/kubernetes/clusters/"},
+		{"pool", poolCreateCmd, []string{"42"}, map[string]string{"package": "vm-4", "size": "3"},
+			"/api/kubernetes/clusters/42/resource-pools/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setFlags(t, tc.cmd, tc.flags)
+			created := reply(201, `{"id":9}`)
+			rec, out, prompt, err := runCmd(t, tc.cmd, tc.args, created, "json", "", false)
+			if err != nil || rec.count() != 0 || out != "" || !strings.Contains(prompt, "paid resource. [y/N]") {
+				t.Fatalf("EOF: err=%v requests=%d stdout=%q prompt=%q", err, rec.count(), out, prompt)
+			}
+
+			rec, out, accepted, err := runCmd(t, tc.cmd, tc.args, created, "json", "yes\n", false)
+			if err != nil || rec.count() != 1 || accepted != prompt || mustObject(t, out)["id"] != float64(9) {
+				t.Fatalf("accepted: err=%v requests=%d stdout=%q prompt=%q", err, rec.count(), out, accepted)
+			}
+			call := rec.last()
+			if call.method != "POST" || call.path != tc.path || call.body["resource_pool_size"] != float64(3) {
+				t.Errorf("unexpected create request: %+v", call)
+			}
+
+			forced, result, prompt, err := runCmd(t, tc.cmd, tc.args, created, "json", "", true)
+			if err != nil || prompt != "" || result != out || !reflect.DeepEqual(forced.calls, rec.calls) {
+				t.Errorf("forced: err=%v requests=%+v stdout=%q prompt=%q", err, forced.calls, result, prompt)
 			}
 		})
 	}

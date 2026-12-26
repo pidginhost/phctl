@@ -38,6 +38,10 @@ Common packages: `cloudv-1` (smallest) through `cloudv-8` (largest).
 
 ## Step 2: Create a Cluster
 
+Creating a cluster or a pool asks you to confirm the charge on stderr.
+Answer `yes` to proceed. Declining or leaving the prompt unanswered exits
+with status 0 and creates nothing. Use `-f` in unattended scripts.
+
 ```bash
 # Basic creation (returns immediately)
 phctl k8s cluster create \
@@ -46,7 +50,7 @@ phctl k8s cluster create \
   --package cloudv-3 \
   --pool-size 1
 
-# With --wait: blocks until cluster is active (~5-6 min, ideal for CI/CD)
+# With --wait: blocks until the cluster is active (~5-6 min)
 phctl k8s cluster create \
   --name my-cluster \
   --type dev \
@@ -245,7 +249,8 @@ CLUSTER_OUTPUT=$(phctl k8s cluster create \
   --package cloudv-3 \
   --pool-size 1 \
   --wait \
-  --wait-timeout 15m)
+  --wait-timeout 15m \
+  -f)
 
 CLUSTER_ID=$(echo "$CLUSTER_OUTPUT" | grep -oP 'ID: \K\d+')
 
@@ -294,7 +299,7 @@ phctl k8s cluster kubeconfig $CLUSTER_ID -o json
 | Upgrade Talos | `phctl k8s cluster upgrade-talos ID [--wait]` |
 | List types | `phctl k8s types` |
 | List pools | `phctl k8s pool list CLUSTER_ID` |
-| Add pool | `phctl k8s pool create CLUSTER_ID --package P --size N [--wait]` |
+| Add pool | `phctl k8s pool create CLUSTER_ID --package P --size N [--wait] [-f]` |
 | List nodes | `phctl k8s node list CLUSTER_ID POOL_ID` |
 | Delete node | `phctl k8s node delete CLUSTER_ID POOL_ID NODE_ID --confirm-hostname NAME --accept-local-data-loss` |
 | HTTP route | `phctl k8s http-route create ID --name N --hostname H --backend B --port P [--tls]` |
