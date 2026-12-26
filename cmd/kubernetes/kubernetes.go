@@ -107,7 +107,7 @@ var clusterCreateCmd = &cobra.Command{
 			nodes = fmt.Sprintf(" and %d node(s)", clusterCreateSize)
 		}
 		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
-			fmt.Sprintf("Create a %s cluster with package %q%s? This is a paid resource.", confirm.Escape(clusterCreateType), clusterCreatePkg, nodes)) {
+			fmt.Sprintf("Create a %q cluster with package %q%s? This is a paid resource.", clusterCreateType, clusterCreatePkg, nodes)) {
 			return nil
 		}
 		c, err := newClient()

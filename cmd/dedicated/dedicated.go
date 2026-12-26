@@ -119,7 +119,7 @@ var serverPowerCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
-			fmt.Sprintf("Run power action %q on dedicated server %s?", serverPowerAction, confirm.Escape(args[0]))) {
+			fmt.Sprintf("Run power action %q on dedicated server %q?", serverPowerAction, args[0])) {
 			return nil
 		}
 		c, err := client.New()

@@ -183,7 +183,7 @@ func TestServerPowerConfirmsFirst(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := []string{"server", "power", "7", "--action", tc.action}
-			wantPrompt := `Run power action "` + tc.action + `" on dedicated server 7? [y/N]: `
+			wantPrompt := `Run power action "` + tc.action + `" on dedicated server "7"? [y/N]: `
 			if tc.force {
 				args = append(args, "--force")
 				wantPrompt = ""
@@ -208,7 +208,7 @@ func TestServerPowerConfirmsFirst(t *testing.T) {
 
 func TestServerPowerEscapesIDInPrompt(t *testing.T) {
 	clitest.Refused(t, Cmd, []string{"server", "power", "7\r\n8", "--action", "start"},
-		`Run power action "start" on dedicated server 7\r\n8? [y/N]`)
+		`Run power action "start" on dedicated server "7\r\n8"? [y/N]`)
 }
 
 func TestServerGetRejectsNullResponse(t *testing.T) {
