@@ -6,6 +6,10 @@
 
 - `dedicated server power`, `kubernetes cluster create` and `kubernetes pool create` now ask before they run. Add `--force` in scripts.
 
+### Fixed
+
+- Dedicated server power and Kubernetes cluster creation prompts show line breaks in server IDs and cluster types as visible text.
+
 ## v0.26.2
 
 ### Fixed

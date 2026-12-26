@@ -118,7 +118,8 @@ var serverPowerCmd = &cobra.Command{
 	Short: "Manage dedicated server power (--action start|stop|restart|shutdown)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Run power action %q on dedicated server %s?", serverPowerAction, args[0])) {
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Run power action %q on dedicated server %s?", serverPowerAction, confirm.Escape(args[0]))) {
 			return nil
 		}
 		c, err := client.New()

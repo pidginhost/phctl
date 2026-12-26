@@ -38,7 +38,9 @@ Common packages: `cloudv-1` (smallest) through `cloudv-8` (largest).
 
 ## Step 2: Create a Cluster
 
-Creating a cluster or a pool asks first. Add `-f` in scripts.
+Creating a cluster or a pool asks you to confirm the charge on stderr.
+Answer `yes` to proceed. Declining or leaving the prompt unanswered exits
+with status 0 and creates nothing. Use `-f` in unattended scripts.
 
 ```bash
 # Basic creation (returns immediately)
@@ -48,7 +50,7 @@ phctl k8s cluster create \
   --package cloudv-3 \
   --pool-size 1
 
-# With --wait: blocks until cluster is active (~5-6 min, ideal for CI/CD)
+# With --wait: blocks until the cluster is active (~5-6 min)
 phctl k8s cluster create \
   --name my-cluster \
   --type dev \

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/pidginhost/phctl/internal/clitest"
 )
 
 func TestDedicatedCommandStructure(t *testing.T) {
@@ -167,48 +169,46 @@ func TestServerListToleratesNullServerStatus(t *testing.T) {
 
 func TestServerPowerConfirmsFirst(t *testing.T) {
 	for _, tc := range []struct {
-		name, stdin string
-		force       bool
-		sent        int
+		name, action, stdin string
+		force               bool
+		sent                int
 	}{
-		{"declined", "n\n", false, 0},
-		{"no answer", "", false, 0},
-		{"accepted", "y\n", false, 1},
-		{"forced", "", true, 1},
+		{"declined", "stop", "n\n", false, 0},
+		{"no answer", "stop", "", false, 0},
+		{"accepted", "stop", "y\n", false, 1},
+		{"forced", "stop", "", true, 1},
+		{"start", "start", "n\n", false, 0},
+		{"restart", "restart", "y\n", false, 1},
+		{"shutdown", "shutdown", "", false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sent := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				sent++
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"message":"queued"}`))
-			}))
-			t.Cleanup(server.Close)
-			t.Setenv("HOME", t.TempDir())
-			t.Setenv("PIDGINHOST_API_TOKEN", "test-token")
-			t.Setenv("PIDGINHOST_API_URL", server.URL)
-			serverPowerAction = "stop"
-			t.Cleanup(func() { serverPowerAction = "" })
-
-			root := &cobra.Command{Use: "phctl"}
-			root.PersistentFlags().BoolP("force", "f", tc.force, "")
-			child := &cobra.Command{Use: "child"}
-			root.AddCommand(child)
-			var out, prompt bytes.Buffer
-			child.SetOut(&out)
-			child.SetErr(&prompt)
-			child.SetIn(strings.NewReader(tc.stdin))
-			if err := serverPowerCmd.RunE(child, []string{"7"}); err != nil {
-				t.Fatalf("RunE: %v", err)
+			args := []string{"server", "power", "7", "--action", tc.action}
+			wantPrompt := `Run power action "` + tc.action + `" on dedicated server 7? [y/N]: `
+			if tc.force {
+				args = append(args, "--force")
+				wantPrompt = ""
 			}
-			if sent != tc.sent || strings.Contains(out.String(), "queued") != (tc.sent == 1) {
-				t.Errorf("requests = %d, want %d (output %q)", sent, tc.sent, out.String())
+			calls, out, prompt, err := clitest.Run(t, Cmd, tc.stdin, clitest.Answer(200, `{"message":"queued"}`), args...)
+			if err != nil || len(calls) != tc.sent || prompt != wantPrompt {
+				t.Fatalf("err = %v, requests = %d, prompt = %q, want %d and %q", err, len(calls), prompt, tc.sent, wantPrompt)
 			}
-			if asked := strings.Contains(prompt.String(), `Run power action "stop" on dedicated server 7? [y/N]`); asked == tc.force {
-				t.Errorf("prompt = %q with force=%t", prompt.String(), tc.force)
+			if tc.sent == 0 {
+				if out != "" {
+					t.Errorf("declined action printed %q", out)
+				}
+				return
+			}
+			want := clitest.Call{Method: "POST", Path: "/api/dedicated/servers/7/power/", Body: `{"action":"` + tc.action + `"}`}
+			if calls[0] != want || !strings.Contains(out, "queued") {
+				t.Errorf("request = %+v, want %+v and queued output, got %q", calls[0], want, out)
 			}
 		})
 	}
+}
+
+func TestServerPowerEscapesIDInPrompt(t *testing.T) {
+	clitest.Refused(t, Cmd, []string{"server", "power", "7\r\n8", "--action", "start"},
+		`Run power action "start" on dedicated server 7\r\n8? [y/N]`)
 }
 
 func TestServerGetRejectsNullResponse(t *testing.T) {
