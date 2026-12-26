@@ -78,12 +78,15 @@ const registrantJSON = `{"id":12,"first_name":"Ana","last_name":"Pop","company":
 const tldJSON = `{"id":3,"tld":"ai","price":"70.00","renew_price":"80.50","transfer_price":null,"registrar":"example",` +
 	`"api_renewable":true,"idna_support":false,"wg_support":true,"reactivate_max_days":30,"min_years":2,"year_step":2}`
 
-func createAnswer(c call) (int, string) {
-	if c.method == http.MethodGet {
-		return 200, registrantJSON
+var createAnswer = registrationAnswer("example")
+
+func registrationAnswer(domain string) func(call) (int, string) {
+	return func(c call) (int, string) {
+		if c.method == http.MethodGet {
+			return 200, registrantJSON
+		}
+		return 201, `{"domain":"` + domain + `","nameservers":"ns1.example.com,ns2.example.com","years":1}`
 	}
-	// The API answers with the label, without the TLD.
-	return 201, `{"domain":"example","nameservers":"ns1.example.com,ns2.example.com","years":1}`
 }
 
 func TestDomainCreateRefusesMissingInputWithoutARequest(t *testing.T) {
@@ -133,17 +136,63 @@ func TestDomainCreateSendsNameserversAndContacts(t *testing.T) {
 	}
 }
 
-// The API used to answer with the first label only and now sends the full name.
+// Registration can return either the first label or the complete DNS name.
 func TestDomainCreateAcceptsBothAnsweredNames(t *testing.T) {
-	for name, ok := range map[string]bool{"example": true, "example.ro": true, "example.com": false, "other.ro": false} {
-		_, out, err := execute(t, true, "", func(c call) (int, string) {
-			if c.method == http.MethodGet {
-				return 200, registrantJSON
+	for _, tc := range []struct {
+		request, reply string
+		ok             bool
+	}{
+		{"example.ro", "example", true},
+		{"example.ro", "example.ro", true},
+		{"example.ro", "example.com", false},
+		{"example.ro", "other.ro", false},
+		{"example.ro", "example.ro.com", false},
+		{"example.ro", "", false},
+		{"Example.CO.UK.", "example", true},
+		{"Example.CO.UK.", "example.co.uk", true},
+		{"Example.CO.UK.", "example.co", false},
+		{"B\u00dcCHER.ro.", "xn--bcher-kva", true},
+		{"B\u00dcCHER.ro.", "xn--bcher-kva.ro", true},
+		{"B\u00dcCHER.ro.", "xn--bcher-kva.com", false},
+		{"example.\u0440\u0444", "example.xn--p1ai", true},
+		{"cafe\u0301.ro", "xn--caf-dma.ro", true},
+		{"\u021bar\u0103.ro", "xn--ar-kla13i.ro", true},
+		{"\u65e5\u672c\u8a9e.ro", "xn--wgv71a119e", true},
+		{"\u00e9\u00e9.ro", "xn--9caa.ro", true},
+		{"\u1100\u1161\u11a8.ro", "xn--p39a.ro", true},
+		{"e\u0301\u0327.ro", "xn--fma64b.ro", true},
+		{"e\u0355\u0334.ro", "xn--e-ueb3h.ro", true},
+		{"fa\u00df.de", "fass.de", true},
+	} {
+		calls, out, err := execute(t, true, "", registrationAnswer(tc.reply), "create", tc.request,
+			"--nameservers", "ns1.example.com,ns2.example.com", "--registrant-id", "12")
+		if len(calls) != 2 || calls[0].method != http.MethodGet || calls[1].method != http.MethodPost {
+			t.Fatalf("%q: got %d calls, want a registrant lookup and one purchase", tc.request, len(calls))
+		}
+		if tc.ok {
+			if err != nil || out != "Domain registered: "+tc.request+"\n" {
+				t.Errorf("%q answered with %q: out = %q, err = %v", tc.request, tc.reply, out, err)
 			}
-			return 201, `{"domain":"` + name + `","nameservers":"ns1.example.com,ns2.example.com","years":1}`
-		}, "create", "example.ro", "--nameservers", "ns1.example.com,ns2.example.com", "--registrant-id", "12")
-		if (err == nil) != ok || (out == "Domain registered: example.ro\n") != ok {
-			t.Errorf("%s: out = %q, err = %v, want success %v", name, out, err, ok)
+		} else if err == nil || !strings.Contains(err.Error(), "check phctl domain get "+tc.request+" before retrying") || out != "" {
+			t.Errorf("%q answered with %q: want a warning, got out = %q, err = %v", tc.request, tc.reply, out, err)
+		}
+	}
+}
+
+func TestDomainCreateKeepsSubmittedAndReturnedNames(t *testing.T) {
+	const request = "B\u00dcCHER.ro."
+	for _, reply := range []string{"xn--bcher-kva", "xn--bcher-kva.ro"} {
+		calls, out, err := execute(t, true, "", registrationAnswer(reply), "create", request,
+			"--nameservers", "ns1.example.com,ns2.example.com", "--registrant-id", "12", "-o", "json")
+		if err != nil || len(calls) != 2 {
+			t.Fatalf("calls = %d, err = %v", len(calls), err)
+		}
+		var submitted, confirmed struct{ Domain string }
+		if json.Unmarshal([]byte(calls[1].body), &submitted) != nil || submitted.Domain != request {
+			t.Errorf("submitted domain = %q, want %q", submitted.Domain, request)
+		}
+		if json.Unmarshal([]byte(out), &confirmed) != nil || confirmed.Domain != reply {
+			t.Errorf("output domain = %q, want %q", confirmed.Domain, reply)
 		}
 	}
 }
