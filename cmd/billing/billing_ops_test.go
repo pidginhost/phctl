@@ -149,3 +149,15 @@ func TestInvoicePDF(t *testing.T) {
 	}
 	clitest.Refused(t, Cmd, []string{"invoice", "pdf", "42"}, "required flag")
 }
+
+func TestFundsLogShowsCardRefunds(t *testing.T) {
+	entry := func(id, operation string) string {
+		return `{"id":` + id + `,"date":"2026-12-26","operation":"` + operation + `","amount":"-5.00","balance":"10.00","for_date":null}`
+	}
+	clitest.RunCases(t, Cmd, []clitest.Case{{
+		Name: "refund entries", Args: []string{"funds", "log"},
+		Reply:   `{"count":2,"next":null,"previous":null,"results":[` + entry("1", "refund_hold") + "," + entry("2", "refund_release") + `]}`,
+		Want:    clitest.Call{Method: "GET", Path: "/api/billing/funds-log/", Query: "page=1"},
+		WantOut: []string{"1 refund_hold -5.00 10.00", "2 refund_release -5.00 10.00"},
+	}})
+}

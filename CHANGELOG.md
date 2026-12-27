@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `support ticket create` and `support ticket reply` send a file with `--attach`.
+
+### Fixed
+
+- `billing funds log` no longer fails on accounts that had a card refund.
+
 ## v0.29.0
 
 ### Added

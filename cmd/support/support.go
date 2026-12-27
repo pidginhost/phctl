@@ -3,6 +3,7 @@ package support
 import (
 	"fmt"
 	"io"
+	"os"
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
@@ -190,21 +191,38 @@ func runTicketGet(cmd *cobra.Command, args []string) error {
 	})
 }
 
+// openAttachment opens the file given with --attach, or returns nil without one.
+func openAttachment(cmd *cobra.Command) (*os.File, error) {
+	if !cmd.Flags().Changed("attach") {
+		return nil, nil
+	}
+	path, _ := cmd.Flags().GetString("attach")
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading attachment: %w", err)
+	}
+	return file, nil
+}
+
 func runTicketCreate(cmd *cobra.Command, args []string) error {
 	c, err := client.New()
 	if err != nil {
 		return err
 	}
-	body := *pidginhost.NewTicketCreateRequest(ticketCreateSubject, ticketCreateDept, ticketCreateMessage)
-	if cmd.Flags().Changed("priority") {
-		v, _ := cmd.Flags().GetString("priority")
-		body.SetPriority(pidginhost.TicketCreatePriorityEnum(v))
+	file, err := openAttachment(cmd)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = file.Close() }()
+	priority, _ := cmd.Flags().GetString("priority")
+	req := c.SupportAPI.SupportTicketsCreate(cmd.Context()).
+		Subject(ticketCreateSubject).Department(ticketCreateDept).Message(ticketCreateMessage).
+		Priority(pidginhost.TicketCreatePriorityEnum(priority)).Attachment(file)
 	if cmd.Flags().Changed("service-id") {
 		v, _ := cmd.Flags().GetInt32("service-id")
-		body.SetServiceId(v)
+		req = req.ServiceId(v)
 	}
-	resp, _, err := c.SupportAPI.SupportTicketsCreate(cmd.Context()).TicketCreateRequest(body).Execute()
+	resp, _, err := req.Execute()
 	if err != nil {
 		return cmdutil.APIError("creating ticket", err)
 	}
@@ -220,8 +238,13 @@ func runTicketReply(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	body := *pidginhost.NewTicketReplyRequest(ticketReplyMessage)
-	_, _, err = c.SupportAPI.SupportTicketsReplyCreate(cmd.Context(), args[0]).TicketReplyRequest(body).Execute()
+	file, err := openAttachment(cmd)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	_, _, err = c.SupportAPI.SupportTicketsReplyCreate(cmd.Context(), args[0]).
+		Message(ticketReplyMessage).Attachment(file).Execute()
 	if err != nil {
 		return cmdutil.APIError("replying to ticket", err)
 	}
@@ -261,11 +284,13 @@ func init() {
 	ticketCreateCmd.Flags().StringVar(&ticketCreateMessage, "message", "", "Initial message (required)")
 	ticketCreateCmd.Flags().String("priority", "low", "Priority: low, medium or high")
 	ticketCreateCmd.Flags().Int32("service-id", 0, "Service the ticket is about, see: phctl billing service list")
+	ticketCreateCmd.Flags().String("attach", "", "File to attach")
 	ticketCreateCmd.MarkFlagRequired("subject")
 	ticketCreateCmd.MarkFlagRequired("department")
 	ticketCreateCmd.MarkFlagRequired("message")
 
 	ticketReplyCmd.Flags().StringVar(&ticketReplyMessage, "message", "", "Reply message (required)")
+	ticketReplyCmd.Flags().String("attach", "", "File to attach")
 	ticketReplyCmd.MarkFlagRequired("message")
 
 	departmentCmd.AddCommand(departmentListCmd)

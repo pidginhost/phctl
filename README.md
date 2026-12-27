@@ -286,6 +286,7 @@ phctl email send --from news@example.com --to you@example.com --subject "Hello" 
 
 # Support tickets
 phctl support ticket create --subject "Help" --department 1 --message "Issue..."
+phctl support ticket reply 5 --message "The log is attached." --attach server.log
 
 # Delete with confirmation skip
 phctl compute server delete 123 -f
