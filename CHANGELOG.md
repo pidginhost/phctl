@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
 
 ### Added
 
@@ -9,6 +9,8 @@
 ### Fixed
 
 - `billing funds log` no longer fails on accounts that had a card refund.
+- Support tickets and replies reject multiple attachments, pipes and devices before sending.
+- You now see an error if the opening message lacks the requested attachment or the server leaves a reply unconfirmed.
 
 ## v0.29.0
 

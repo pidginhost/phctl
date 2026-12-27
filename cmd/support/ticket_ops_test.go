@@ -62,7 +62,13 @@ func TestTicketCreateAndReplyFields(t *testing.T) {
 	const message = thread + `{"id":12,"date":"2026-12-01","message":"Hi\nthere","author_name":"Customer",`
 	const withFile = message + `"has_attachment":true,"attachment_filename":"log.txt"}]}`
 	const saved = message + `"has_attachment":false,"attachment_filename":"log.txt"}]}`
-	const withoutFile = message + `"has_attachment":false,"attachment_filename":""}]}`
+	const renamed = message + `"has_attachment":false,"attachment_filename":"stored.txt"}]}`
+	const readable = message + `"has_attachment":true,"attachment_filename":""}]}`
+	const blank = message + `"has_attachment":false,"attachment_filename":" \t "}]}`
+	const missing = message + `"has_attachment":false,"attachment_filename":""}`
+	const withoutFile = missing + `]}`
+	const replyOnly = missing + `,{"id":13,"date":"2026-12-02","message":"See attached","author_name":"Support",` +
+		`"has_attachment":false,"attachment_filename":"other.txt"}]}`
 	const replied = `{"message":"Reply added."}`
 	const tickets, reply = "/api/support/tickets/", "/api/support/tickets/5/reply/"
 	file := filepath.Join(t.TempDir(), "log.txt")
@@ -92,6 +98,18 @@ func TestTicketCreateAndReplyFields(t *testing.T) {
 		// The API reports has_attachment false while it cannot reach its file storage.
 		{name: "attachment saved but not readable yet", args: append(slices.Clone(create), "--attach", file),
 			path: tickets, code: 201, reply: saved, wantOut: "Ticket created (ID: 5",
+			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
+		{name: "server renamed attachment", args: append(slices.Clone(create), "--attach", file),
+			path: tickets, code: 201, reply: renamed, wantOut: "Ticket created (ID: 5",
+			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
+		{name: "readable attachment without name", args: append(slices.Clone(create), "--attach", file),
+			path: tickets, code: 201, reply: readable, wantOut: "Ticket created (ID: 5",
+			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
+		{name: "blank attachment name", args: append(slices.Clone(create), "--attach", file),
+			path: tickets, code: 201, reply: blank, wantErr: "ticket 5 was created without the attachment",
+			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
+		{name: "only a reply has an attachment", args: append(slices.Clone(create), "--attach", file),
+			path: tickets, code: 201, reply: replyOnly, wantErr: "ticket 5 was created without the attachment",
 			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
 		{name: "service refused", args: append(slices.Clone(create), "--priority", "high", "--service-id", "42"),
 			path: tickets, code: 400, reply: `{"message":"Invalid service."}`, wantErr: "Invalid service.",

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -253,10 +252,11 @@ func runTicketCreate(cmd *cobra.Command, args []string) error {
 	if resp == nil {
 		return fmt.Errorf("creating ticket: server returned no response")
 	}
-	// A saved file has a name. HasAttachment is also false while the API cannot
-	// reach its file storage.
+	// The API returns the opening message first. Only it can confirm this
+	// upload. A saved name survives a failed storage availability check.
 	if file != nil && len(resp.Messages) > 0 {
-		if !slices.ContainsFunc(resp.Messages, func(m pidginhost.TicketMessage) bool { return m.AttachmentFilename != "" }) {
+		first := resp.Messages[0]
+		if !first.HasAttachment && strings.TrimSpace(first.AttachmentFilename) == "" {
 			return fmt.Errorf("ticket %d was created without the attachment", resp.Id)
 		}
 	}
