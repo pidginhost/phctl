@@ -38,6 +38,8 @@ func (c target) revisions(ctx context.Context, method string, body any) (revisio
 		return s, errors.New("earlier versions are not available for this service: the server does not offer them (HTTP 404, check --service)")
 	case refused != nil && refused.code == "node_unsupported":
 		return s, errRevisionsUnsupported
+	case err != nil && method == http.MethodPut:
+		return s, unclear(err, "revisions")
 	case err != nil:
 		return s, err
 	case s.Available == nil || s.Enabled == nil || s.Pending == nil:

@@ -205,6 +205,16 @@ func (e *statusError) Error() string {
 	return fmt.Sprintf("HTTP %d", e.status)
 }
 
+// unclear is for a refused change. The server can store a change and then fail
+// to finish it, and answers that with a 5xx. check names the command that shows it.
+func unclear(err error, check string) error {
+	var refused *statusError
+	if errors.As(err, &refused) && refused.status >= 500 {
+		return fmt.Errorf("%w: the change may still have been made, check phctl static %s before you repeat it", err, check)
+	}
+	return err
+}
+
 // Never include a response body or redirect location in diagnostics. An
 // opening response contains a bearer secret even if the JSON is invalid.
 func (c target) request(ctx context.Context, method, path string, body any, span string, dst any) (int, error) {

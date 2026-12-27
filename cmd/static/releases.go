@@ -166,7 +166,7 @@ func activate(ctx context.Context, c target, cmd *cobra.Command, args []string) 
 		code, err = post(map[string]bool{"accept_incomplete": true})
 	}
 	if err != nil {
-		return err
+		return unclear(err, "releases")
 	}
 	if c.direct {
 		if res.ID != id {
@@ -215,7 +215,7 @@ func deleteRelease(ctx context.Context, c target, cmd *cobra.Command, args []str
 		return nil
 	}
 	if _, err := c.request(ctx, http.MethodDelete, c.path("/releases/"+id), nil, "", nil); err != nil {
-		return err
+		return unclear(err, "releases")
 	}
 	cmd.Printf("Release %s deleted.\n", id)
 	return nil

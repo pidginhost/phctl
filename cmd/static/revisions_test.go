@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -553,6 +554,48 @@ func TestReleaseSpaceZero(t *testing.T) {
 		if err != nil || !strings.Contains(out, want) || strings.Contains(out, "0 B") {
 			t.Errorf("%s: %v %s", format, err, out)
 		}
+	}
+}
+
+// The server can store a change and still answer that it could not finish.
+func TestChangesWithoutClearAnswer(t *testing.T) {
+	state := answer{200, revisionsJSON(true, true, false, "1", "5")}
+	site := []string{"--site", "demo.example"}
+	const hint = ": the change may still have been made, check phctl static "
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		before []answer
+		check  string
+	}{
+		{"on", []string{"revisions", "on"}, nil, "revisions"},
+		{"off", []string{"revisions", "off"}, []answer{state}, "revisions"},
+		{"activate", append([]string{"activate", id}, site...), nil, "releases"},
+		{"delete", append([]string{"delete-release", id}, site...), nil, "releases"},
+	} {
+		for _, last := range []struct {
+			answer
+			want string
+		}{
+			{answer{503, `{"code":"panel_unavailable","message":"private"}`}, "HTTP 503 (panel_unavailable)" + hint + tc.check + " before you repeat it"},
+			{answer{504, "private"}, "HTTP 504" + hint + tc.check + " before you repeat it"},
+			{answer{409, `{"code":"busy","message":"private"}`}, "HTTP 409 (busy)"},
+		} {
+			t.Run(fmt.Sprint(tc.name, " ", last.code), func(t *testing.T) {
+				var sent []string
+				s := script(t, &sent, append(slices.Clone(tc.before), last.answer)...)
+				out, err := run(t, s, append(slices.Clone(tc.args), "--service", "7")...)
+				if err == nil || err.Error() != last.want || out != "" || len(sent) != len(tc.before)+1 {
+					t.Errorf("out %q, err %v, want %q, sent %v", out, err, last.want, sent)
+				}
+			})
+		}
+	}
+	// A read changes nothing.
+	var sent []string
+	s := script(t, &sent, answer{503, `{"code":"panel_unavailable"}`})
+	if _, err := run(t, s, "revisions", "--service", "7"); err == nil || err.Error() != "HTTP 503 (panel_unavailable)" {
+		t.Error(err)
 	}
 }
 
