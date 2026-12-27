@@ -59,6 +59,7 @@ func ask(t *testing.T, s *httptest.Server, in io.Reader, args ...string) (stdout
 	t.Setenv("SITE_TOKEN", "site-private")
 	cmd := newCommand(s.Client(), time.Millisecond)
 	cmd.PersistentFlags().StringP("output", "o", "table", "")
+	cmd.PersistentFlags().BoolP("force", "f", false, "")
 	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	var out, diagnostics bytes.Buffer
 	cmd.SetOut(&out)
@@ -180,6 +181,7 @@ func TestRevisionsOn(t *testing.T) {
 }
 
 func TestRevisionsNotAccepted(t *testing.T) {
+	const noPending = `{"available":true,"enabled":true,"keep":5,"versions":0,"bytes":0}`
 	const missing = "earlier versions are not available for this service: the server does not offer them"
 	const unsupported = "earlier versions are not available for this service yet: its hosting server does not support them"
 	for _, tc := range []struct {
@@ -197,6 +199,10 @@ func TestRevisionsNotAccepted(t *testing.T) {
 		{"other refusal", []string{"revisions", "on"}, []answer{{403, `{"code":"account_suspended"}`}}, "HTTP 403 (account_suspended)"},
 		{"not applied, on", []string{"revisions", "on"}, []answer{{200, revisionsJSON(true, false, false, "0", "0")}}, "not applied"},
 		{"not applied, off", []string{"revisions", "off"}, []answer{{200, revisionsJSON(true, true, false, "1", "1")}, {200, revisionsJSON(true, true, false, "1", "1")}}, "not applied"},
+		{"unavailable after on", []string{"revisions", "on"}, []answer{{200, revisionsJSON(false, false, false, "null", "null")}}, unsupported},
+		{"unavailable after off", []string{"revisions", "off"}, []answer{{200, revisionsJSON(true, true, false, "1", "1")}, {200, revisionsJSON(false, false, false, "null", "null")}}, unsupported},
+		{"no pending, show", []string{"revisions"}, []answer{{200, noPending}}, "invalid"},
+		{"no pending, on", []string{"revisions", "on"}, []answer{{200, noPending}}, "invalid"},
 		{"empty object", []string{"revisions"}, []answer{{200, "{}"}}, "invalid"},
 		{"null", []string{"revisions", "off"}, []answer{{200, "null"}}, "malformed"},
 	} {
@@ -375,7 +381,7 @@ func TestActivateIncomplete(t *testing.T) {
 				s, args, post := activation(t, &sent, r.direct, refusal)
 				t.Setenv("HOME", t.TempDir())
 				args = append(args, tc.flags...)
-				out, diagnostics, err := askForced(t, s, typed(tc.input), args...)
+				out, diagnostics, err := ask(t, s, typed(tc.input), args...)
 				if tc.failure == "" && err != nil {
 					t.Fatal(err)
 				}
@@ -413,26 +419,6 @@ func TestActivateIncomplete(t *testing.T) {
 	}
 }
 
-// askForced is ask with the root's --force flag available.
-func askForced(t *testing.T, s *httptest.Server, in io.Reader, args ...string) (string, string, error) {
-	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("PIDGINHOST_API_URL", s.URL)
-	t.Setenv("PIDGINHOST_API_TOKEN", "account-private")
-	t.Setenv("SITE_TOKEN", "site-private")
-	cmd := newCommand(s.Client(), time.Millisecond)
-	cmd.PersistentFlags().StringP("output", "o", "table", "")
-	cmd.PersistentFlags().BoolP("force", "f", false, "")
-	cmd.SilenceUsage, cmd.SilenceErrors = true, true
-	var out, diagnostics bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&diagnostics)
-	cmd.SetIn(in)
-	cmd.SetArgs(args)
-	err := cmd.Execute()
-	return out.String(), diagnostics.String(), err
-}
-
 // A script's stdin is not a terminal. Piped text never accepts for it.
 func TestActivateIncompleteFromAPipe(t *testing.T) {
 	var sent []string
@@ -456,18 +442,24 @@ func TestActivateIncompleteFromAPipe(t *testing.T) {
 }
 
 func TestActivateMarkedIncomplete(t *testing.T) {
+	const unread = "the list of affected files could not be read"
 	for _, tc := range []struct{ name, body, want string }{
 		{"nothing missing", `{"code":"revision_incomplete","extra":{"count":0,"paths":[]}}`, "marked incomplete"},
-		{"no details", `{"code":"revision_incomplete"}`, "marked incomplete"},
-		{"odd details", `{"code":"revision_incomplete","extra":{"count":"many","paths":7}}`, "marked incomplete"},
+		{"no details", `{"code":"revision_incomplete"}`, unread},
+		{"empty details", `{"code":"revision_incomplete","extra":{}}`, unread},
+		{"odd details", `{"code":"revision_incomplete","extra":{"count":"many","paths":7}}`, unread},
+		{"odd paths", `{"code":"revision_incomplete","extra":{"count":2,"paths":7}}`, unread},
 		{"no paths", `{"code":"revision_incomplete","extra":{"count":3}}`, "3 files"},
 		{"too many paths", `{"code":"revision_incomplete","extra":{"count":30,"paths":["` + strings.Repeat(`p","`, 40) + `p"]}}`, "10 more"},
-		{"huge", `{"code":"revision_incomplete","extra":{"count":1,"paths":["` + strings.Repeat("x", 1<<20) + `"]}}`, "marked incomplete"},
+		{"huge", `{"code":"revision_incomplete","extra":{"count":1,"paths":["` + strings.Repeat("x", 1<<20) + `"]}}`, unread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sent []string
 			s, args, post := activation(t, &sent, false, answer{409, tc.body})
 			_, diagnostics, err := ask(t, s, typed("y\nn\n"), args...)
+			if tc.want == unread && strings.Contains(diagnostics, "marked incomplete") {
+				t.Errorf("looks like a version with nothing missing: %.300q", diagnostics)
+			}
 			if err != nil || !strings.Contains(diagnostics, tc.want) || len(diagnostics) > 4096 || strings.Count(diagnostics, `"p"`) > 20 {
 				t.Fatalf("%v %.300q", err, diagnostics)
 			}
@@ -504,6 +496,33 @@ func TestActivateStillRefused(t *testing.T) {
 	_, err := run(t, s, "activate", id, "--accept-incomplete", "--service", "7", "--site", "demo.example")
 	if err == nil || !strings.Contains(err.Error(), "revision_incomplete") || len(sent) != 2 {
 		t.Fatalf("%v %v", err, sent)
+	}
+}
+
+// A server that sends no size has not said that the size is zero.
+func TestReleaseSpaceNotSent(t *testing.T) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"results":[{"id":"%s","live":false}]}`, id)
+	}))
+	defer s.Close()
+	flags := []string{"releases", "--service", "7", "--site", "demo.example"}
+	for format, want := range map[string]string{"table": "unknown", "json": `"stored_bytes": null`, "yaml": "stored_bytes: null"} {
+		out, err := run(t, s, append(flags, "-o", format)...)
+		if err != nil || !strings.Contains(out, want) || strings.Contains(out, "0 B") {
+			t.Errorf("%s: %v %s", format, err, out)
+		}
+	}
+}
+
+// The switch text is the spec's, its first line a heading.
+func TestRevisionsHelpQuotesTheSwitch(t *testing.T) {
+	cmd, _, err := newCommand(http.DefaultClient, time.Millisecond).Find([]string{"revisions"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "\n\nKeep earlier versions\nGo back to one of the last 5 versions of each site without uploading it again. Earlier versions use the space of your subscription. Only files that changed are stored. The oldest are removed when space runs out. This does not replace a backup."
+	if !strings.HasSuffix(cmd.Long, text) {
+		t.Errorf("help: %q", cmd.Long)
 	}
 }
 

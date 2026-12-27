@@ -144,12 +144,14 @@ server began to offer the choice starts with it on.
 
 Turning the switch on keeps versions from the next publish on. Turning it off
 deletes the kept versions of all sites. It asks first, with their number and
-space. Use `--force` to skip the question. If the output says the hosting server
+space. Scripts need `--force`: without it and with empty input, the question is
+declined and the command exits 0 with nothing changed. If the output says the hosting server
 has not confirmed the choice yet, the choice is stored and the server applies it
 when it can.
 
 `phctl static releases` shows in the SPACE column what each earlier version
-takes by itself. JSON and YAML give it as `stored_bytes`.
+takes by itself. JSON and YAML give it as `stored_bytes`. It is `unknown`
+(`null`) when the server does not send it.
 
 ### Going back to an incomplete version
 
@@ -158,8 +160,10 @@ back as they were, for example because they were edited or deleted over SFTP or
 in the file manager. `activate` then lists the files and asks before it goes
 ahead. Changed files stay as they are now and missing files stay out.
 
-`--force` does not accept an incomplete version. In a script, add
-`--accept-incomplete`; without it the command fails and nothing changes.
+`--force` does not accept an incomplete version. A script needs `--force`, and
+`--accept-incomplete` to accept one; with `--force` alone the command fails and
+nothing changes. Without `--force` and with empty input, the first question is
+declined and the command exits 0 with nothing changed.
 
 ```sh
 phctl static activate "$RELEASE_ID" --site docs.example.com --force --accept-incomplete
@@ -168,8 +172,9 @@ phctl static activate "$RELEASE_ID" --site docs.example.com --force --accept-inc
 ### Confirmation and waiting
 
 Both `deploy` and `activate` ask for confirmation and wait for a live release.
-Use `--force` to skip the prompt in scripts. An incomplete version needs
-`--accept-incomplete` as well. The first activation can take
+Scripts need `--force`: without it and with empty input, the question is
+declined and the command exits 0 with nothing changed. An incomplete version
+needs `--accept-incomplete` as well. The first activation can take
 time while the site comes online.
 
 A timeout does not cancel a deployment on the server. Use `status` with

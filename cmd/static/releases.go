@@ -28,9 +28,10 @@ type release struct {
 	Note    string `json:"note" yaml:"note"`
 	Live    bool   `json:"live" yaml:"live"`
 	// The space an earlier version takes by itself, and whether some of its
-	// files can no longer be brought back as they were.
-	StoredBytes int64 `json:"stored_bytes" yaml:"stored_bytes"`
-	Incomplete  bool  `json:"incomplete" yaml:"incomplete"`
+	// files can no longer be brought back as they were. The size is null when
+	// the server does not send it.
+	StoredBytes *int64 `json:"stored_bytes" yaml:"stored_bytes"`
+	Incomplete  bool   `json:"incomplete" yaml:"incomplete"`
 	Activation  *struct {
 		State string `json:"state" yaml:"state"`
 	} `json:"activation,omitempty" yaml:"activation,omitempty"`

@@ -22,7 +22,7 @@ type revisionState struct {
 	Available *bool  `json:"available" yaml:"available"`
 	Enabled   *bool  `json:"enabled" yaml:"enabled"`
 	Keep      int    `json:"keep" yaml:"keep"`
-	Pending   bool   `json:"pending" yaml:"pending"`
+	Pending   *bool  `json:"pending" yaml:"pending"`
 	Versions  *int64 `json:"versions" yaml:"versions"`
 	Bytes     *int64 `json:"bytes" yaml:"bytes"`
 }
@@ -40,8 +40,11 @@ func (c target) revisions(ctx context.Context, method string, body any) (revisio
 		return s, errRevisionsUnsupported
 	case err != nil:
 		return s, err
-	case s.Available == nil || s.Enabled == nil:
+	case s.Available == nil || s.Enabled == nil || s.Pending == nil:
 		return s, errors.New("invalid earlier versions response")
+	case method == http.MethodPut && !*s.Available:
+		// Nothing was switched, whatever the rest of the answer says.
+		return s, errRevisionsUnsupported
 	}
 	return s, nil
 }
@@ -67,7 +70,7 @@ func (s revisionState) print(w io.Writer) {
 	output.PrintRow(tw, "Earlier versions:", choice)
 	output.PrintRow(tw, "Versions:", versions)
 	output.PrintRow(tw, "Space:", space)
-	if s.Pending {
+	if *s.Pending {
 		output.PrintRow(tw, "Hosting server:", "choice not confirmed yet")
 	}
 }
@@ -90,7 +93,7 @@ func revisionsOn(ctx context.Context, c target, cmd *cobra.Command, _ []string) 
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), s, func(w io.Writer) {
 		fmt.Fprintf(w, "Earlier versions are on for service %d, up to %d per site.\n", c.service, s.Keep)
-		if s.Pending {
+		if *s.Pending {
 			fmt.Fprintln(w, "The hosting server has not confirmed this yet.")
 		}
 	})
@@ -128,7 +131,7 @@ func revisionsOff(ctx context.Context, c target, cmd *cobra.Command, _ []string)
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), s, func(w io.Writer) {
 		fmt.Fprintf(w, done, c.service)
-		if s.Pending {
+		if *s.Pending {
 			fmt.Fprintln(w, "The hosting server has not confirmed this yet. Kept versions are removed once it does.")
 		}
 	})
@@ -137,8 +140,10 @@ func revisionsOff(ctx context.Context, c target, cmd *cobra.Command, _ []string)
 // The files an incomplete version can no longer bring back as they were.
 type incompleteVersion struct {
 	found bool
-	count int
-	paths []string
+	// Set once the refusal's count and paths are read.
+	listed bool
+	count  int
+	paths  []string
 }
 
 const (
@@ -148,7 +153,7 @@ const (
 
 // read takes only the count and the paths from a refusal. The client area puts
 // them in "extra", the panel in "data" or beside its error code. Details that
-// cannot be read leave the refusal without them.
+// cannot be read leave the refusal unlisted.
 func (v *incompleteVersion) read(body []byte, panel bool) {
 	v.found = true
 	if len(body) > maxRefusal {
@@ -164,22 +169,25 @@ func (v *incompleteVersion) read(body []byte, panel bool) {
 		body = data
 	}
 	var details struct {
-		Count int
+		Count *int
 		Paths []string
 	}
-	if json.Unmarshal(body, &details) != nil {
+	if json.Unmarshal(body, &details) != nil || details.Count == nil {
 		return
 	}
+	v.listed = true
 	v.paths = details.Paths[:min(len(details.Paths), maxPaths)]
-	v.count = max(details.Count, len(v.paths))
+	v.count = max(*details.Count, len(v.paths))
 }
 
 // describe lists the files. Customers name them, so each one is quoted.
 func (v incompleteVersion) describe(w io.Writer, id string) {
-	switch v.count {
-	case 0:
+	switch {
+	case !v.listed:
+		fmt.Fprintf(w, "Release %s is incomplete, but the list of affected files could not be read.\n", id)
+	case v.count == 0:
 		fmt.Fprintf(w, "Release %s is marked incomplete: some of its files may not be as they were.\n", id)
-	case 1:
+	case v.count == 1:
 		fmt.Fprintf(w, "Release %s is incomplete: 1 file cannot be brought back as it was.\n", id)
 	default:
 		fmt.Fprintf(w, "Release %s is incomplete: %d files cannot be brought back as they were.\n", id, v.count)
@@ -206,8 +214,12 @@ func canAsk(cmd *cobra.Command) bool {
 // space is the SPACE column of a release: what an earlier version takes by itself.
 func (r release) space() string {
 	size := "-"
-	if !r.Live {
-		size = formatBytes(r.StoredBytes)
+	switch {
+	case r.Live:
+	case r.StoredBytes == nil:
+		size = "unknown"
+	default:
+		size = formatBytes(*r.StoredBytes)
 	}
 	if r.Incomplete {
 		size += " (incomplete)"

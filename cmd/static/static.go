@@ -111,7 +111,7 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	live.Long = "Make a retained version live. An incomplete version has files that can no longer be brought back as they were. They are listed, and you are asked before it goes live. Changed files then stay as they are now and missing files stay out. --force does not accept this, --accept-incomplete does."
 	live.Flags().Bool("accept-incomplete", false, "Make the version live even if some of its files changed or are gone")
 	earlier := add("revisions", "Show and switch the earlier versions kept for a service", 0, showRevisions)
-	earlier.Long = "Show whether a hosting service keeps earlier versions of its sites, how many there are and the space they use. Keep earlier versions: go back to one of the last 5 versions of each site without uploading it again. Earlier versions use the space of your subscription. Only files that changed are stored. The oldest are removed when space runs out. This does not replace a backup."
+	earlier.Long = "Show whether a hosting service keeps earlier versions of its sites, how many there are and the space they use.\n\nKeep earlier versions\nGo back to one of the last 5 versions of each site without uploading it again. Earlier versions use the space of your subscription. Only files that changed are stored. The oldest are removed when space runs out. This does not replace a backup."
 	addTo(earlier, "on", "Keep earlier versions of every site on the service", 0, revisionsOn)
 	addTo(earlier, "off", "Stop keeping earlier versions and delete the kept ones", 0, revisionsOff)
 	add("delete-release <release-id>", "Delete a retained version that is not live", 1, deleteRelease)
