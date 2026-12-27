@@ -40,3 +40,14 @@ func TestRunLeavesSiblingFlagsAlone(t *testing.T) {
 		t.Fatalf("power changed gateway ports to %q", *ports)
 	}
 }
+
+func TestRunResetsRepeatedFlags(t *testing.T) {
+	command := &cobra.Command{Use: "send", Run: func(*cobra.Command, []string) {}}
+	files := command.Flags().StringArray("attach", nil, "")
+	if _, _, _, err := Run(t, command, "", Answer(200, "{}"), "--attach", "one", "--attach", "two"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*files) != 0 {
+		t.Fatalf("attachments left after command: %q", *files)
+	}
+}

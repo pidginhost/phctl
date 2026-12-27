@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
+	"syscall"
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
@@ -61,6 +64,7 @@ var (
 	ticketCreateSubject string
 	ticketCreateDept    int32
 	ticketCreateMessage string
+	ticketCreateFiles   []string
 )
 
 var ticketCreateCmd = &cobra.Command{
@@ -70,7 +74,10 @@ var ticketCreateCmd = &cobra.Command{
 	RunE:  runTicketCreate,
 }
 
-var ticketReplyMessage string
+var (
+	ticketReplyMessage string
+	ticketReplyFiles   []string
+)
 
 var ticketReplyCmd = &cobra.Command{
 	Use:   "reply <id>",
@@ -191,15 +198,30 @@ func runTicketGet(cmd *cobra.Command, args []string) error {
 	})
 }
 
-// openAttachment opens the file given with --attach, or returns nil without one.
-func openAttachment(cmd *cobra.Command) (*os.File, error) {
-	if !cmd.Flags().Changed("attach") {
+// The SDK reads the entire file before sending the request. Open without
+// waiting for a FIFO writer and check the opened file before handing it over.
+func openAttachment(paths []string) (*os.File, error) {
+	if len(paths) == 0 {
 		return nil, nil
 	}
-	path, _ := cmd.Flags().GetString("attach")
-	file, err := os.Open(path)
+	if len(paths) > 1 {
+		return nil, fmt.Errorf("only one --attach is allowed per ticket or reply")
+	}
+	file, err := os.OpenFile(paths[0], os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("reading attachment: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("reading attachment: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		_ = file.Close()
+		if info.IsDir() {
+			return nil, fmt.Errorf("reading attachment: %q is a directory", paths[0])
+		}
+		return nil, fmt.Errorf("reading attachment: %q is not a regular file", paths[0])
 	}
 	return file, nil
 }
@@ -209,11 +231,13 @@ func runTicketCreate(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	file, err := openAttachment(cmd)
+	file, err := openAttachment(ticketCreateFiles)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	if file != nil {
+		defer func() { _ = file.Close() }()
+	}
 	priority, _ := cmd.Flags().GetString("priority")
 	req := c.SupportAPI.SupportTicketsCreate(cmd.Context()).
 		Subject(ticketCreateSubject).Department(ticketCreateDept).Message(ticketCreateMessage).
@@ -229,6 +253,13 @@ func runTicketCreate(cmd *cobra.Command, args []string) error {
 	if resp == nil {
 		return fmt.Errorf("creating ticket: server returned no response")
 	}
+	// Some responses omit the thread. When present, it records whether the
+	// file was saved. Include the ticket ID so the user can follow up.
+	if file != nil && len(resp.Messages) > 0 {
+		if !slices.ContainsFunc(resp.Messages, func(m pidginhost.TicketMessage) bool { return m.HasAttachment }) {
+			return fmt.Errorf("ticket %d was created without the attachment", resp.Id)
+		}
+	}
 	return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
 		"Ticket created (ID: %d, Subject: %s)\n", resp.Id, resp.Subject)
 }
@@ -238,15 +269,20 @@ func runTicketReply(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	file, err := openAttachment(cmd)
+	file, err := openAttachment(ticketReplyFiles)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
-	_, _, err = c.SupportAPI.SupportTicketsReplyCreate(cmd.Context(), args[0]).
+	if file != nil {
+		defer func() { _ = file.Close() }()
+	}
+	resp, _, err := c.SupportAPI.SupportTicketsReplyCreate(cmd.Context(), args[0]).
 		Message(ticketReplyMessage).Attachment(file).Execute()
 	if err != nil {
 		return cmdutil.APIError("replying to ticket", err)
+	}
+	if resp == nil || strings.TrimSpace(resp.Message) == "" {
+		return fmt.Errorf("replying to ticket %s: server returned no confirmation", args[0])
 	}
 	cmd.Printf("Reply sent to ticket %s.\n", args[0])
 	return nil
@@ -284,13 +320,13 @@ func init() {
 	ticketCreateCmd.Flags().StringVar(&ticketCreateMessage, "message", "", "Initial message (required)")
 	ticketCreateCmd.Flags().String("priority", "low", "Priority: low, medium or high")
 	ticketCreateCmd.Flags().Int32("service-id", 0, "Service the ticket is about, see: phctl billing service list")
-	ticketCreateCmd.Flags().String("attach", "", "File to attach")
+	ticketCreateCmd.Flags().StringArrayVar(&ticketCreateFiles, "attach", nil, "Attach one regular `file`")
 	ticketCreateCmd.MarkFlagRequired("subject")
 	ticketCreateCmd.MarkFlagRequired("department")
 	ticketCreateCmd.MarkFlagRequired("message")
 
 	ticketReplyCmd.Flags().StringVar(&ticketReplyMessage, "message", "", "Reply message (required)")
-	ticketReplyCmd.Flags().String("attach", "", "File to attach")
+	ticketReplyCmd.Flags().StringArrayVar(&ticketReplyFiles, "attach", nil, "Attach one regular `file`")
 	ticketReplyCmd.MarkFlagRequired("message")
 
 	departmentCmd.AddCommand(departmentListCmd)
