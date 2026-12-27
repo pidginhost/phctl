@@ -253,10 +253,10 @@ func runTicketCreate(cmd *cobra.Command, args []string) error {
 	if resp == nil {
 		return fmt.Errorf("creating ticket: server returned no response")
 	}
-	// Some responses omit the thread. When present, it records whether the
-	// file was saved. Include the ticket ID so the user can follow up.
+	// A saved file has a name. HasAttachment is also false while the API cannot
+	// reach its file storage.
 	if file != nil && len(resp.Messages) > 0 {
-		if !slices.ContainsFunc(resp.Messages, func(m pidginhost.TicketMessage) bool { return m.HasAttachment }) {
+		if !slices.ContainsFunc(resp.Messages, func(m pidginhost.TicketMessage) bool { return m.AttachmentFilename != "" }) {
 			return fmt.Errorf("ticket %d was created without the attachment", resp.Id)
 		}
 	}

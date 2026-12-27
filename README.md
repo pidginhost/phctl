@@ -284,7 +284,7 @@ phctl email api-credential create --service 5 --label ci   # prints the key once
 export PIDGINHOST_EMAIL_API_KEY=your-email-key
 phctl email send --from news@example.com --to you@example.com --subject "Hello" --text "Hi"
 
-# Support tickets. Use --attach once per ticket or reply with a regular file.
+# Support tickets. A ticket or a reply takes one file.
 phctl support ticket create --subject "Help" --department 1 --message "Issue..."
 phctl support ticket reply 5 --message "The log is attached." --attach server.log
 

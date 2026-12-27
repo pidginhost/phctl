@@ -61,6 +61,7 @@ func TestTicketCreateAndReplyFields(t *testing.T) {
 	const ticket = thread + `]}`
 	const message = thread + `{"id":12,"date":"2026-12-01","message":"Hi\nthere","author_name":"Customer",`
 	const withFile = message + `"has_attachment":true,"attachment_filename":"log.txt"}]}`
+	const saved = message + `"has_attachment":false,"attachment_filename":"log.txt"}]}`
 	const withoutFile = message + `"has_attachment":false,"attachment_filename":""}]}`
 	const replied = `{"message":"Reply added."}`
 	const tickets, reply = "/api/support/tickets/", "/api/support/tickets/5/reply/"
@@ -87,6 +88,10 @@ func TestTicketCreateAndReplyFields(t *testing.T) {
 			form: sent + "department=1\nmessage=Hi\nthere\npriority=high\nservice_id=42\nsubject=Help"},
 		{name: "attachment confirmed", args: append(slices.Clone(create), "--attach", file),
 			path: tickets, code: 201, reply: withFile, wantOut: "Ticket created (ID: 5",
+			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
+		// The API reports has_attachment false while it cannot reach its file storage.
+		{name: "attachment saved but not readable yet", args: append(slices.Clone(create), "--attach", file),
+			path: tickets, code: 201, reply: saved, wantOut: "Ticket created (ID: 5",
 			form: sent + "department=1\nmessage=Hi\nthere\npriority=low\nsubject=Help"},
 		{name: "service refused", args: append(slices.Clone(create), "--priority", "high", "--service-id", "42"),
 			path: tickets, code: 400, reply: `{"message":"Invalid service."}`, wantErr: "Invalid service.",
