@@ -65,7 +65,12 @@ func resetFlags(cmd *cobra.Command) {
 		if !f.Changed {
 			return
 		}
-		_ = f.Value.Set(f.DefValue)
+		// Set appends to slice flags and treats "[]" as a literal argument.
+		if slice, ok := f.Value.(pflag.SliceValue); ok && f.DefValue == "[]" {
+			_ = slice.Replace(nil)
+		} else {
+			_ = f.Value.Set(f.DefValue)
+		}
 		f.Changed = false
 	})
 	for _, child := range cmd.Commands() {
