@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `static revisions` shows whether a hosting service keeps earlier versions of its sites and the space they use. `static revisions on` and `off` change it, and `off` asks before it deletes them.
+- `static releases` shows the space of each earlier version and marks incomplete ones. `-o json` and `-o yaml` add `stored_bytes` and `incomplete`.
+- `static activate` lists the files of an incomplete version and asks before it goes live. Scripts accept it with `--accept-incomplete`; `--force` does not.
+
+### Changed
+
+- `static deploy` no longer says that one rollback is kept.
+
 ## v0.28.0
 
 ### Fixed

@@ -29,7 +29,7 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	var note string
 	var full bool
 	type action func(context.Context, target, *cobra.Command, []string) error
-	add := func(use, short string, n int, fn action) *cobra.Command {
+	addTo := func(parent *cobra.Command, use, short string, n int, fn action) *cobra.Command {
 		sub := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(n), RunE: func(sub *cobra.Command, args []string) error {
 			if sub.Flags().Changed("service") && opt.service <= 0 {
 				return errors.New("--service must be a positive ID")
@@ -44,17 +44,24 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 			}
 			ctx, cancel := context.WithTimeout(sub.Context(), opt.timeout)
 			defer cancel()
-			c, err := opt.connect(ctx, client, interval, sub.Name())
+			command := sub.Name()
+			if sub.Parent() != cmd {
+				command = sub.Parent().Name() + " " + command
+			}
+			c, err := opt.connect(ctx, client, interval, command)
 			if err != nil {
 				return err
 			}
 			return fn(ctx, c, sub, args)
 		}}
-		cmd.AddCommand(sub)
+		parent.AddCommand(sub)
 		return sub
 	}
+	add := func(use, short string, n int, fn action) *cobra.Command {
+		return addTo(cmd, use, short, n, fn)
+	}
 	deploy := add("deploy <directory|archive>", "Publish built files and wait for the version to go live", 1, func(ctx context.Context, c target, sub *cobra.Command, args []string) error {
-		if !c.confirm(sub, fmt.Sprintf("Replace the live site at %s? Only one rollback is kept.", c.base)) {
+		if !c.confirm(sub, fmt.Sprintf("Replace the live site at %s?", c.base)) {
 			return nil
 		}
 		lookup := c.inventory
@@ -92,7 +99,7 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 		}
 		return output.Result(sub.OutOrStdout(), cmdutil.OutputFormat(sub), result, "Active release %s\n", result.ID)
 	})
-	deploy.Long = "Publish a complete build directory or archive and wait for it to go live. Directories upload only changed files by default. An exact match keeps the current release and its single rollback. Files missing from the build are omitted from the new version. ZIP and tar.gz archives always upload in full."
+	deploy.Long = "Publish a complete build directory or archive and wait for it to go live. Directories upload only changed files by default. An exact match keeps the current release and uploads nothing. Files missing from the build are omitted from the new version. ZIP and tar.gz archives always upload in full."
 	deploy.Flags().BoolVar(&full, "full", false, "Upload every file in the build directory without checking the live version")
 	deploy.Flags().StringVar(&note, "note", "", "Version note (up to 200 characters)")
 	add("services", "List static hosting services", 0, services)
@@ -100,7 +107,13 @@ func newCommand(client *http.Client, interval time.Duration) *cobra.Command {
 	add("add <domain>", "Add a website to a static hosting subscription", 1, addSite)
 	add("status <deploy-id>", "Show a deployment's state", 1, status)
 	add("releases", "List published versions", 0, releases)
-	add("activate <release-id>", "Make a retained version live", 1, activate)
+	live := add("activate <release-id>", "Make a retained version live", 1, activate)
+	live.Long = "Make a retained version live. An incomplete version has files that can no longer be brought back as they were. They are listed, and you are asked before it goes live. Changed files then stay as they are now and missing files stay out. --force does not accept this, --accept-incomplete does."
+	live.Flags().Bool("accept-incomplete", false, "Make the version live even if some of its files changed or are gone")
+	earlier := add("revisions", "Show and switch the earlier versions kept for a service", 0, showRevisions)
+	earlier.Long = "Show whether a hosting service keeps earlier versions of its sites, how many there are and the space they use. Keep earlier versions: go back to one of the last 5 versions of each site without uploading it again. Earlier versions use the space of your subscription. Only files that changed are stored. The oldest are removed when space runs out. This does not replace a backup."
+	addTo(earlier, "on", "Keep earlier versions of every site on the service", 0, revisionsOn)
+	addTo(earlier, "off", "Stop keeping earlier versions and delete the kept ones", 0, revisionsOff)
 	add("delete-release <release-id>", "Delete a retained version that is not live", 1, deleteRelease)
 	add("site", "Show one site with its names and settings", 0, showSite)
 	update := add("update-site", "Change how a site serves its paths or names", 0, updateSite)

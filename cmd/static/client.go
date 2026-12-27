@@ -40,6 +40,10 @@ type target struct {
 	command    string
 	// The name whose DNS challenge may be shown if the server asks for proof.
 	claims string
+	// Set while activating, the one call whose refusal may list files.
+	refusal *incompleteVersion
+	// The subscription of an account command.
+	service int64
 }
 
 type options struct {
@@ -121,11 +125,17 @@ func (o *options) connect(ctx context.Context, client *http.Client, interval tim
 		return c, nil
 	}
 	var domain string
-	if command == "sites" || command == "add" {
+	revisions := command == "revisions" || strings.HasPrefix(command, "revisions ")
+	switch {
+	case command == "sites" || command == "add":
 		if o.domain != "" {
 			return c, errors.New("omit --site when listing or adding sites")
 		}
-	} else {
+	case revisions:
+		if o.domain != "" {
+			return c, errors.New("omit --site, earlier versions are switched for the whole service, not for one site")
+		}
+	default:
 		domain, err = siteDomain(o.domain)
 		if err != nil {
 			return c, err
@@ -137,6 +147,11 @@ func (o *options) connect(ctx context.Context, client *http.Client, interval tim
 		if err != nil {
 			return c, err
 		}
+	}
+	c.service = serviceID
+	if revisions {
+		c.base += fmt.Sprintf("%d/revisions", serviceID)
+		return c, nil
 	}
 	c = c.forService(serviceID)
 	if domain != "" {
@@ -174,6 +189,20 @@ func (c target) diagnostic(code string, line int) string {
 		return fmt.Sprintf("%s, line %d", code, line)
 	}
 	return code
+}
+
+// statusError is a refusal reduced to what is safe to show.
+type statusError struct {
+	status int
+	code   string
+	detail string
+}
+
+func (e *statusError) Error() string {
+	if e.detail != "" {
+		return fmt.Sprintf("HTTP %d (%s)", e.status, e.detail)
+	}
+	return fmt.Sprintf("HTTP %d", e.status)
 }
 
 // Never include a response body or redirect location in diagnostics. An
@@ -229,6 +258,7 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 				Value string `json:"txt_value"`
 			}
 		}
+		refused := &statusError{status: resp.StatusCode}
 		if json.Unmarshal(buf, &failure) == nil {
 			if c.direct {
 				failure.Code, failure.Line = failure.Error, 0
@@ -241,10 +271,13 @@ func (c target) request(ctx context.Context, method, path string, body any, span
 				return 0, fmt.Errorf("add a DNS TXT record named %s with value %s, then retry phctl static %s %s", failure.Extra.Name, failure.Extra.Value, c.command, c.claims)
 			}
 			if detail := c.diagnostic(failure.Code, failure.Line); detail != "" {
-				return 0, fmt.Errorf("HTTP %d (%s)", resp.StatusCode, detail)
+				refused.code, refused.detail = failure.Code, detail
+			}
+			if c.refusal != nil && refused.code == "revision_incomplete" {
+				c.refusal.read(buf, c.direct)
 			}
 		}
-		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return 0, refused
 	}
 	if dst == nil {
 		if resp.StatusCode != 204 {

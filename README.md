@@ -120,7 +120,7 @@ as JSON. If JSON shows a price as `"12.50"`, YAML keeps it as a string.
 | `phctl dedicated` | `ded` | Dedicated servers |
 | `phctl freedns` | `fdns` | FreeDNS domains and records |
 | `phctl hosting` | `host` | Web and static hosting services |
-| `phctl static` | | [Publish a static site, inspect releases and roll back](docs/static-hosting.md) |
+| `phctl static` | | [Publish a static site, inspect releases, keep earlier versions and roll back](docs/static-hosting.md) |
 | `phctl support` | | Support tickets and departments |
 | `phctl update` | | Self-update to latest version |
 
