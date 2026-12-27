@@ -1,9 +1,10 @@
 # Publish a static website
 
 Start with a built directory such as `dist/` or a ZIP or tar.gz archive.
-A site keeps its live version plus one rollback. A successful update keeps
-the version it replaced and retires older history. Rolling back swaps the
-two versions. Keep your own backup.
+A site keeps its live version. Whether it also keeps earlier versions is
+chosen per hosting service, see [Earlier versions](#earlier-versions). A hosting
+server that does not offer this choice yet keeps one rollback. Keep your own
+backup.
 
 ## Test publishing locally
 
@@ -115,13 +116,67 @@ as the masked `SITE_TOKEN` variable. The token works through the given day, at
 most one year from now.
 
 Every delete command asks for confirmation. If a change ends with
-`panel_unavailable`, the server can still finish it later. Check `site` or
-`names` before you repeat it.
+`panel_unavailable`, the server can still finish it later. This includes
+`activate` and `revisions off`. Check `site`, `names`, `releases` or
+`revisions` before you repeat it.
+
+### Earlier versions
+
+With earlier versions on, you can go back to one of the last 5 versions of each
+site without uploading it again. They use the space of your subscription. Only
+files that changed are stored, and the oldest are removed when space runs out.
+This does not replace a backup.
+
+```sh
+phctl static revisions
+phctl static revisions on
+phctl static revisions off
+```
+
+The switch applies to every site on the hosting service, so these commands take
+`--service`, not `--site`. They need a signed-in account. A site token cannot
+read or change the switch.
+
+`revisions` shows whether the switch is on, the number of earlier versions and
+the space they use. The number and space are `unknown` (`null` in JSON and
+YAML) while the hosting server does not answer. New subscriptions start with
+the switch off. A subscription that already had a published site when its
+server began to offer the choice starts with it on.
+
+Turning the switch on keeps versions from the next publish on. Turning it off
+deletes the kept versions of all sites. It asks first, with their number and
+space. Scripts need `--force`: without it and with empty input, the question is
+declined and the command exits 0 with nothing changed. If the output says the hosting server
+has not confirmed the choice yet, the choice is stored and the server applies it
+when it can.
+
+`phctl static releases` shows in the SPACE column what each earlier version
+takes by itself. JSON and YAML give it as `stored_bytes`. It is `unknown`
+(`null`) when the server does not send it, and `-` (`0`) when it is
+zero or not measured yet.
+
+### Going back to an incomplete version
+
+A version is marked `incomplete` when files it needs can no longer be brought
+back as they were, for example because they were edited or deleted over SFTP or
+in the file manager. `activate` then lists the files and asks before it goes
+ahead. Changed files stay as they are now and missing files stay out.
+
+`--force` does not accept an incomplete version. A script needs `--force`, and
+`--accept-incomplete` to accept one; with `--force` alone the command fails and
+nothing changes. Without `--force` and with empty input, the first question is
+declined and the command exits 0 with nothing changed.
+
+```sh
+phctl static activate "$RELEASE_ID" --site docs.example.com --force --accept-incomplete
+```
 
 ### Confirmation and waiting
 
 Both `deploy` and `activate` ask for confirmation and wait for a live release.
-Use `--force` to skip the prompt in scripts. The first activation can take
+Scripts need `--force`: without it and with empty input, the question is
+declined and the command exits 0 with nothing changed. An incomplete version
+needs `--accept-incomplete` as well. The first activation can take
 time while the site comes online.
 
 A timeout does not cancel a deployment on the server. Use `status` with
@@ -150,7 +205,7 @@ containing only your edits.
 
 If the complete file list, file contents and `pidgin.toml` match, phctl
 confirms the release is still live and keeps it. No upload ticket is opened
-and the rollback remains available. JSON output includes `"unchanged": true`
+and earlier versions stay as they are. JSON output includes `"unchanged": true`
 and the existing release ID. A new note alone does not update that release.
 If the inventory is partial, phctl still publishes a version. This can
 happen with symlinks, filtered builds or a custom publish folder.
@@ -159,7 +214,7 @@ When files are reused, the CLI reports their count and upload size on
 stderr in table mode.
 It still reads the local files, and the node checks their contents. A smaller
 transfer does not guarantee a smaller disk quota charge. Leave room for
-the incoming version and rollback. If another publish wins, check the live
+the incoming version beside the live one. If another publish wins, check the live
 version before retrying. If the inventory is unavailable or invalid, phctl
 stops before uploading. To send a complete directory without fetching an
 inventory, run `phctl static deploy dist --site docs.example.com --full`.

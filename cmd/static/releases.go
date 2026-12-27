@@ -23,11 +23,16 @@ type site struct {
 }
 
 type release struct {
-	ID         string `json:"id" yaml:"id"`
-	Created    string `json:"created_at" yaml:"created_at"`
-	Note       string `json:"note" yaml:"note"`
-	Live       bool   `json:"live" yaml:"live"`
-	Activation *struct {
+	ID      string `json:"id" yaml:"id"`
+	Created string `json:"created_at" yaml:"created_at"`
+	Note    string `json:"note" yaml:"note"`
+	Live    bool   `json:"live" yaml:"live"`
+	// The space an earlier version takes by itself, and whether some of its
+	// files can no longer be brought back as they were. The size is null when
+	// the server does not send it.
+	StoredBytes *int64 `json:"stored_bytes" yaml:"stored_bytes"`
+	Incomplete  bool   `json:"incomplete" yaml:"incomplete"`
+	Activation  *struct {
 		State string `json:"state" yaml:"state"`
 	} `json:"activation,omitempty" yaml:"activation,omitempty"`
 }
@@ -116,9 +121,9 @@ func releases(ctx context.Context, c target, cmd *cobra.Command, _ []string) err
 	}
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), rows, func(w io.Writer) {
 		tw := output.NewTabWriter(w)
-		output.PrintRow(tw, "RELEASE", "LIVE", "CREATED", "NOTE")
+		output.PrintRow(tw, "RELEASE", "LIVE", "CREATED", "SPACE", "NOTE")
 		for _, r := range rows {
-			output.PrintRow(tw, r.ID, r.Live, r.Created, fmt.Sprintf("%q", r.Note))
+			output.PrintRow(tw, r.ID, r.Live, r.Created, r.space(), fmt.Sprintf("%q", r.Note))
 		}
 		tw.Flush()
 	})
@@ -140,9 +145,28 @@ func activate(ctx context.Context, c target, cmd *cobra.Command, args []string) 
 	if c.direct {
 		dst = &res
 	}
-	code, err := c.request(ctx, http.MethodPost, c.path("/releases/"+id+"/activate"), nil, "", dst)
+	post := func(body any) (int, error) {
+		return c.request(ctx, http.MethodPost, c.path("/releases/"+id+"/activate"), body, "", dst)
+	}
+	var refused incompleteVersion
+	c.refusal = &refused
+	code, err := post(nil)
+	c.refusal = nil
+	if err != nil && refused.found {
+		refused.describe(cmd.ErrOrStderr(), id)
+		// --force skips questions, it does not accept a different site.
+		if accept, _ := cmd.Flags().GetBool("accept-incomplete"); !accept {
+			if !canAsk(cmd) {
+				return fmt.Errorf("release %s is incomplete and was not made live, add --accept-incomplete to accept it", id)
+			}
+			if !c.confirm(cmd, fmt.Sprintf("Make the incomplete release %s live at %s?", id, c.base)) {
+				return nil
+			}
+		}
+		code, err = post(map[string]bool{"accept_incomplete": true})
+	}
 	if err != nil {
-		return err
+		return unclear(err, "releases")
 	}
 	if c.direct {
 		if res.ID != id {
@@ -191,7 +215,7 @@ func deleteRelease(ctx context.Context, c target, cmd *cobra.Command, args []str
 		return nil
 	}
 	if _, err := c.request(ctx, http.MethodDelete, c.path("/releases/"+id), nil, "", nil); err != nil {
-		return err
+		return unclear(err, "releases")
 	}
 	cmd.Printf("Release %s deleted.\n", id)
 	return nil
