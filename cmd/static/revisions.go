@@ -109,15 +109,19 @@ func revisionsOff(ctx context.Context, c target, cmd *cobra.Command, _ []string)
 	}
 	done := "Earlier versions are already off for service %d.\n"
 	if *s.Enabled {
-		lost := "all earlier versions on all its sites. Their number and size cannot be read right now"
-		if s.Versions != nil && s.Bytes != nil {
+		// A publish can add a version while the question is open, and it is deleted too.
+		lost := "This deletes all earlier versions on all its sites. Their number and size cannot be read right now."
+		switch {
+		case s.Versions != nil && *s.Versions == 0:
+			lost = "There are none right now. Any that exist when you confirm are deleted."
+		case s.Versions != nil && s.Bytes != nil:
 			noun := "versions"
 			if *s.Versions == 1 {
 				noun = "version"
 			}
-			lost = fmt.Sprintf("%d earlier %s (%s) from all its sites", *s.Versions, noun, formatBytes(*s.Bytes))
+			lost = fmt.Sprintf("This deletes %d earlier %s (%s) from all its sites, and any added before you confirm.", *s.Versions, noun, formatBytes(*s.Bytes))
 		}
-		if !c.confirm(cmd, fmt.Sprintf("Turn off earlier versions for service %d? This deletes %s.", c.service, lost)) {
+		if !c.confirm(cmd, fmt.Sprintf("Turn off earlier versions for service %d? %s", c.service, lost)) {
 			return nil
 		}
 		s, err = c.revisions(ctx, http.MethodPut, map[string]any{"enabled": false, "delete_versions": true})

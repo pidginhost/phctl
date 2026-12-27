@@ -228,10 +228,12 @@ func TestRevisionsOff(t *testing.T) {
 		asked              []string
 		off                bool
 	}{
-		{"yes", "y\n", before, []string{"12 earlier versions", "1.5 MiB", "service 7"}, true},
+		{"yes", "y\n", before, []string{"This deletes 12 earlier versions (1.5 MiB) from all its sites, and any added before you confirm.", "service 7"}, true},
 		{"no", "n\n", before, []string{"12 earlier versions"}, false},
 		{"nobody answers", "", before, []string{"[y/N]"}, false},
 		{"one", "n\n", revisionsJSON(true, true, false, "1", "5"), []string{"1 earlier version (5 B)"}, false},
+		{"none", "y\n", revisionsJSON(true, true, false, "0", "0"), []string{"service 7? There are none right now. Any that exist when you confirm are deleted. [y/N]"}, true},
+		{"none, space unknown", "n\n", revisionsJSON(true, true, false, "0", "null"), []string{"There are none right now."}, false},
 		{"unknown", "n\n", revisionsJSON(true, true, false, "null", "null"), []string{"all earlier versions", "cannot be read"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
