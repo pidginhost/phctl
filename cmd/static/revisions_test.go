@@ -263,6 +263,31 @@ func TestRevisionsOff(t *testing.T) {
 	}
 }
 
+// A new or moved subscription is also off and not confirmed, with nothing kept.
+func TestRevisionsOffNotConfirmed(t *testing.T) {
+	const waiting = "The hosting server has not confirmed this yet."
+	for _, tc := range []struct{ name, versions, bytes, want string }{
+		{"some", "12", "1572864", waiting + " Kept versions are removed once it does.\n"},
+		{"unknown", "null", "null", waiting + " Any kept versions are removed once it does.\n"},
+		{"none", "0", "0", waiting + "\n"},
+	} {
+		after := answer{200, revisionsJSON(true, false, true, tc.versions, tc.bytes)}
+		for first, answers := range map[string][]answer{
+			"Earlier versions are off for service 7.\n":         {{200, revisionsJSON(true, true, false, "12", "1572864")}, after},
+			"Earlier versions are already off for service 7.\n": {after},
+		} {
+			t.Run(tc.name+", "+first, func(t *testing.T) {
+				var sent []string
+				s := script(t, &sent, answers...)
+				out, err := run(t, s, "revisions", "off", "--service", "7", "-o", "table")
+				if err != nil || out != first+tc.want {
+					t.Errorf("out %q, err %v, want %q", out, err, first+tc.want)
+				}
+			})
+		}
+	}
+}
+
 func TestRevisionsOffForced(t *testing.T) {
 	var sent []string
 	s := script(t, &sent,

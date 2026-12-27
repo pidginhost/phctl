@@ -136,7 +136,14 @@ func revisionsOff(ctx context.Context, c target, cmd *cobra.Command, _ []string)
 	return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), s, func(w io.Writer) {
 		fmt.Fprintf(w, done, c.service)
 		if *s.Pending {
-			fmt.Fprintln(w, "The hosting server has not confirmed this yet. Kept versions are removed once it does.")
+			waiting := "The hosting server has not confirmed this yet."
+			switch {
+			case s.Versions == nil:
+				waiting += " Any kept versions are removed once it does."
+			case *s.Versions > 0:
+				waiting += " Kept versions are removed once it does."
+			}
+			fmt.Fprintln(w, waiting)
 		}
 	})
 }
