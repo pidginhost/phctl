@@ -541,6 +541,21 @@ func TestReleaseSpaceNotSent(t *testing.T) {
 	}
 }
 
+// Zero is also what a server sends for a version whose own space is not measured.
+func TestReleaseSpaceZero(t *testing.T) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"results":[{"id":"%s","live":false,"stored_bytes":0,"incomplete":true}]}`, id)
+	}))
+	defer s.Close()
+	flags := []string{"releases", "--service", "7", "--site", "demo.example"}
+	for format, want := range map[string]string{"table": " - (incomplete) ", "json": `"stored_bytes": 0`, "yaml": "stored_bytes: 0"} {
+		out, err := run(t, s, append(flags, "-o", format)...)
+		if err != nil || !strings.Contains(out, want) || strings.Contains(out, "0 B") {
+			t.Errorf("%s: %v %s", format, err, out)
+		}
+	}
+}
+
 // The switch text is the spec's, its first line a heading.
 func TestRevisionsHelpQuotesTheSwitch(t *testing.T) {
 	cmd, _, err := newCommand(http.DefaultClient, time.Millisecond).Find([]string{"revisions"})

@@ -223,13 +223,14 @@ func canAsk(cmd *cobra.Command) bool {
 }
 
 // space is the SPACE column of a release: what an earlier version takes by itself.
+// Zero can also mean that the server has not measured it, so it is not shown as a size.
 func (r release) space() string {
 	size := "-"
 	switch {
 	case r.Live:
 	case r.StoredBytes == nil:
 		size = "unknown"
-	default:
+	case *r.StoredBytes > 0:
 		size = formatBytes(*r.StoredBytes)
 	}
 	if r.Incomplete {

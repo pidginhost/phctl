@@ -116,8 +116,9 @@ as the masked `SITE_TOKEN` variable. The token works through the given day, at
 most one year from now.
 
 Every delete command asks for confirmation. If a change ends with
-`panel_unavailable`, the server can still finish it later. Check `site` or
-`names` before you repeat it.
+`panel_unavailable`, the server can still finish it later. This includes
+`activate` and `revisions off`. Check `site`, `names`, `releases` or
+`revisions` before you repeat it.
 
 ### Earlier versions
 
@@ -151,7 +152,8 @@ when it can.
 
 `phctl static releases` shows in the SPACE column what each earlier version
 takes by itself. JSON and YAML give it as `stored_bytes`. It is `unknown`
-(`null`) when the server does not send it.
+(`null`) when the server does not send it, and `-` (`0`) when it is
+zero or not measured yet.
 
 ### Going back to an incomplete version
 
