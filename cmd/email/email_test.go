@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -25,7 +26,8 @@ const (
 		`"auto_suspend_reason":"","msgs_sent_24h":3,"msgs_sent_30d":40,"bounce_rate_pct":"1.25",` +
 		`"complaint_rate_pct":"0.02","dedicated_ip_addon":false,"quota_monthly":100000,"price_monthly_eur":39.5}`
 	domainJSON = `{"id":7,"name":"mail.example.com","status":"verifying","dns_source":"manual","use_inbound":false,` +
-		`"dkim_selector":"sel1","dkim_record":"v=DKIM1; p=abc","spf_record":"v=spf1 -all",` +
+		`"dkim_selector":"sel1","dkim_record":"v=DKIM1; p=abc","dkim_previous_selector":"","dkim_previous_retire_at":null,` +
+		`"return_path_record":"rp.example.net","spf_record":"",` +
 		`"dmarc_record":"v=DMARC1; p=none","verified_at":null,"last_check_at":"2026-12-01T10:00:00Z",` +
 		`"last_check_errors":["spf_status"]}`
 	apiCredentialJSON = `{"id":9,"label":"ci","key_prefix":"phme_abc","last_used_at":null,"active":true,` +
@@ -40,7 +42,14 @@ const (
 		`"totals":{"sent":11,"delivered":10,"hard_bounce":1,"soft_bounce":0,"complaint":0,"opened":4,"clicked":2,"rejected":0},` +
 		`"days":[{"day":"2026-12-01","sent":11,"delivered":10,"hard_bounce":1,"soft_bounce":0,"complaint":0,"opened":4,"clicked":2,"rejected":0}],` +
 		`"reputation":{"bounce_rate_pct":"1.25","complaint_rate_pct":"0.02","msgs_sent_24h":3,"msgs_sent_30d":40}}`
-	sentJSON = `{"message_id":"abc@example.com","queued_at":"2026-12-01T10:00:00Z","status":"queued"}`
+	sentJSON = `{"message_id":"abc@example.com","queued_at":"2026-12-01T10:00:00Z","status":"queued",` +
+		`"messages":[{"address":"b@example.com","message_id":"abc@example.com","status":"queued"}]}`
+	messageJSON = `{"message_id":"m-77","recipient":"b@example.com","status":"bounced","reason":"no such user",` +
+		`"last_event_at":"2026-12-01T10:00:00Z","events":[` +
+		`{"status":"deferred","time":"2026-12-01T09:00:00Z","bounce_type":"","classification":"","response_code":null,"response_text":""},` +
+		`{"status":"bounced","time":"2026-12-01T10:00:00Z","bounce_type":"hard","classification":"InvalidRecipient","response_code":550,"response_text":"no such user"}]}`
+	messagesJSON = `{"results":[{"message_id":"m-77","recipient":"b@example.com","status":"bounced","reason":"no such user",` +
+		`"last_event_at":"2026-12-01T10:00:00Z"}],"count":1,"page":1,"per_page":200}`
 )
 
 func pageOf(items string) string {
@@ -172,10 +181,6 @@ var calls = []call{
 		uri: "/api/email/services/5/change_tier/", body: `{"tier":"pro"}`, table: []string{"5", "pro"}, asks: true},
 	{args: "service cancel 5", response: with(serviceJSON, `"active"`, `"terminating"`), method: "POST",
 		uri: "/api/email/services/5/cancel/", table: []string{"terminating"}, asks: true},
-	{args: "service dedicated-ip add 5", response: with(serviceJSON, `addon":false`, `addon":true`), method: "POST",
-		uri: "/api/email/services/5/dedicated_ip/", table: []string{"5"}, asks: true},
-	{args: "service dedicated-ip remove 5", response: serviceJSON, method: "DELETE",
-		uri: "/api/email/services/5/dedicated_ip/", table: []string{"5"}, asks: true},
 	{args: "stats --service 5", response: statsJSON, method: "GET", uri: "/api/email/services/5/stats/",
 		table: []string{"2026-12-01", "11", "1.25"}},
 	{args: "stats --service 5 --start 2026-12-01 --end 2026-12-02", response: statsJSON, method: "GET",
@@ -186,7 +191,7 @@ var calls = []call{
 	{args: "domain list --service 5", response: pageOf(domainJSON), method: "GET",
 		uri: "/api/email/services/5/domains/?page=1", table: []string{"mail.example.com"}},
 	{args: "domain get 7", response: domainJSON, method: "GET", uri: "/api/email/domains/7/",
-		table: []string{"sel1", "v=DKIM1; p=abc", "v=spf1 -all", "v=DMARC1; p=none", "<none>", "spf_status"}},
+		table: []string{"sel1", "v=DKIM1; p=abc", "rp.example.net", "v=DMARC1; p=none", "<none>", "spf_status"}},
 	{args: "domain add --service 5 --name mail.example.com --dns-source manual", code: 201, response: domainJSON,
 		method: "POST", uri: "/api/email/services/5/domains/",
 		body: `{"name":"mail.example.com","dns_source":"manual"}`, table: []string{"v=DKIM1; p=abc"}},
@@ -204,10 +209,8 @@ var calls = []call{
 		table: []string{"7", "verifying"}},
 	{args: "domain rotate-dkim 7", response: domainJSON, method: "POST", uri: "/api/email/domains/7/rotate_dkim/",
 		table: []string{"sel1", "v=DKIM1; p=abc"}, asks: true},
-	{args: "domain inbound 7 --enable", response: with(domainJSON, `inbound":false`, `inbound":true`), method: "POST",
-		uri: "/api/email/domains/7/toggle_inbound/", body: `{"enable":true}`, table: []string{"enabled"}, asks: true},
-	{args: "domain inbound 7 --disable", response: domainJSON, method: "POST",
-		uri: "/api/email/domains/7/toggle_inbound/", body: `{"enable":false}`, table: []string{"disabled"}, asks: true},
+	{args: "domain delete 7", noData: true, method: "DELETE", uri: "/api/email/domains/7/",
+		table: []string{"7"}, asks: true},
 
 	{args: "api-credential list", response: pageOf(apiCredentialJSON), method: "GET",
 		uri: "/api/email/api_credentials/?page=1", table: []string{"ci", "phme_abc"}},
@@ -268,26 +271,14 @@ var calls = []call{
 		uri: "/api/email/domains/7/inbound_routes/?page=1", table: []string{"sales"}},
 	{args: "inbound-route get 9", response: routeJSON, method: "GET", uri: "/api/email/inbound_routes/9/",
 		table: []string{"sales", "https://example.com/hook"}},
-	{args: "inbound-route create --domain 7 --pattern sales --mode webhook --webhook-url https://example.com/hook", code: 201,
-		response: with(routeJSON, `{`, `{"webhook_secret":"`+testSecret+`",`), method: "POST",
-		uri:   "/api/email/domains/7/inbound_routes/",
-		body:  `{"pattern":"sales","mode":"webhook","webhook_url":"https://example.com/hook"}`,
-		table: []string{testSecret, "sales"}},
-	{args: "inbound-route update 9 --webhook-url https://example.com/hook", response: routeJSON, method: "PATCH",
-		uri: "/api/email/inbound_routes/9/", body: `{"webhook_url":"https://example.com/hook"}`, table: []string{"sales"}},
-	{args: "inbound-route update 9 --mode forward --forward-to a@example.com",
-		response: with(with(with(routeJSON, `"webhook"`, `"forward"`), `"https://example.com/hook"`, `""`),
-			`forward_to":""`, `forward_to":"a@example.com"`),
-		method: "PATCH", uri: "/api/email/inbound_routes/9/", body: `{"mode":"forward","forward_to":"a@example.com"}`,
-		table: []string{"a@example.com"}, asks: true},
-	{args: "inbound-route delete 9", noData: true, method: "DELETE", uri: "/api/email/inbound_routes/9/",
-		table: []string{"9"}, asks: true},
 
-	{args: "message list --service 5",
-		response: `{"results":[{"message_id":"77","status":"MessageSent","last_event_at":"2026-12-01T10:00:00Z"}],"count":1,"page":1,"per_page":200}`,
-		method:   "GET", uri: "/api/email/services/5/messages/?page=1&per_page=200", table: []string{"77", "MessageSent"}},
-	{args: "message get 77", response: `{"status":"success","data":{"id":77,"details":{"subject":"Hello"}}}`,
-		method: "GET", uri: "/api/email/messages/77/", table: []string{"Hello"}},
+	{args: "message list --service 5", response: messagesJSON, method: "GET",
+		uri:   "/api/email/services/5/messages/?page=1&per_page=200",
+		table: []string{"m-77", "b@example.com", "bounced", "no such user"}},
+	{args: "message list --service 5 --recipient b@", response: messagesJSON, method: "GET",
+		uri: "/api/email/services/5/messages/?page=1&per_page=200&recipient=b%40", table: []string{"m-77"}},
+	{args: "message get m-77", response: messageJSON, method: "GET", uri: "/api/email/messages/m-77/",
+		table: []string{"b@example.com", "no such user", "deferred", "hard", "550"}},
 }
 
 func (c call) status() int {
@@ -411,12 +402,10 @@ func TestCommandsCheckTheResult(t *testing.T) {
 		{"service subscribe --tier starter", serviceJSON, "pro"},
 		{"service change-tier 5 --tier starter", serviceJSON, "pro"},
 		{"service cancel 5", serviceJSON, "active"},
-		{"service dedicated-ip add 5", serviceJSON, "no dedicated IP"},
-		{"service dedicated-ip remove 5", with(serviceJSON, `addon":false`, `addon":true`), "still"},
 		{"domain verify 7", with(domainJSON, "verifying", "suspended"), "suspended"},
-		{"domain inbound 7 --enable", domainJSON, "disabled"},
 		{"domain add --service 5 --name mail.example.com --dns-source manual --use-inbound", domainJSON, "7"},
 		{"sandbox-address get 8", sandboxJSON, "9"},
+		{"message get m-78", messageJSON, "m-77"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			res := phctl(t, answer(http.StatusOK, tc.response), "", append(strings.Fields(tc.args), "-f")...)
@@ -441,17 +430,10 @@ func TestBadArgumentsMakeNoRequest(t *testing.T) {
 		"domain add --name mail.example.com --dns-source manual",
 		"domain add --service 5 --name mail.example.com --dns-source other",
 		"domain add --service 5 --name mail.example.com --dns-source manual --managed-domain 3",
-		"domain inbound 7",
-		"domain inbound 7 --enable --disable",
-		"domain inbound 7 --disable=false",
 		"api-credential create",
 		"smtp-credential create",
 		"sandbox-address add --address a@example.com",
 		"suppression add --address a@example.com",
-		"inbound-route create --pattern sales --mode webhook --webhook-url https://example.com/hook",
-		"inbound-route create --domain 7 --pattern sales --mode other",
-		"inbound-route update 9",
-		"inbound-route update 9 --webhook-url https://example.com/hook --forward-to a@example.com",
 		"message list",
 		"message list --service 5 --limit -1",
 	} {
@@ -486,7 +468,7 @@ func TestMessageListPages(t *testing.T) {
 		if strings.Contains(r.uri, "page=2&") {
 			id = "second"
 		}
-		return http.StatusOK, `{"results":[{"message_id":"` + id + `","status":"MessageSent","last_event_at":"2026-12-01T10:00:00Z"}],"count":201,"page":1,"per_page":200}`
+		return http.StatusOK, with(with(messagesJSON, "m-77", id), `"count":1`, `"count":201`)
 	}
 	res := phctl(t, respond, "", "message", "list", "--service", "5")
 	if res.err != nil || len(res.requests) != 2 || !strings.Contains(res.out, "second") {
@@ -498,11 +480,40 @@ func TestMessageListPages(t *testing.T) {
 	}
 }
 
-// The API relays the mail server's own refusal with a 200.
-func TestMessageGetReportsUpstreamError(t *testing.T) {
-	res := phctl(t, answer(http.StatusOK, `{"status":"error","data":{"code":"MessageNotFound"}}`), "", "message", "get", "77")
-	if res.err == nil || !strings.Contains(res.err.Error(), "MessageNotFound") || res.out != "" {
-		t.Errorf("err = %v, out = %q", res.err, res.out)
+func TestMessageTableEscapesMailServerReplies(t *testing.T) {
+	for args, doc := range map[string]string{
+		"message list --service 5": messagesJSON,
+		"message get m-77":         messageJSON,
+	} {
+		reply := strings.ReplaceAll(doc, "no such user", `no\tuser\r\n\u001b[2J`)
+		res := phctl(t, answer(http.StatusOK, reply), "", strings.Fields(args)...)
+		if res.err != nil || strings.ContainsAny(res.out, "\r\x1b") || !strings.Contains(res.out, `no\tuser\r\n\x1b[2J`) {
+			t.Errorf("%s: err = %v, table = %q", args, res.err, res.out)
+		}
+		res = phctl(t, answer(http.StatusOK, reply), "", strings.Fields(args+" -o json")...)
+		if res.err != nil || !strings.Contains(res.out, `no\tuser\r\n\u001b[2J`) {
+			t.Errorf("%s: err = %v, JSON = %q", args, res.err, res.out)
+		}
+	}
+}
+
+func TestDomainAddDoesNotPromiseInboundMail(t *testing.T) {
+	res := phctl(t, answer(http.StatusBadRequest, `{"use_inbound":["Inbound mail is not available."]}`), "y\n",
+		"domain", "add", "--service", "5", "--name", "mail.example.com", "--dns-source", "freedns_internal",
+		"--managed-domain", "3", "--use-inbound")
+	if res.err == nil || !strings.Contains(res.err.Error(), "Inbound mail is not available") || strings.Contains(res.stderr, "MX record") {
+		t.Errorf("err = %v, prompt = %q", res.err, res.stderr)
+	}
+}
+
+func TestDomainShowsPreviousDKIMRecordLifetime(t *testing.T) {
+	domain := with(domainJSON, `"dkim_previous_selector":""`, `"dkim_previous_selector":"old-selector"`)
+	for retire, want := range map[string]string{"null": "keep the old record", `"2027-01-03T10:00:00Z"`: "2027-01-03T10:00:00Z"} {
+		res := phctl(t, answer(http.StatusOK, with(domain, `"dkim_previous_retire_at":null`, `"dkim_previous_retire_at":`+retire)),
+			"", "domain", "get", "7")
+		if res.err != nil || !strings.Contains(res.out, "old-selector") || !strings.Contains(res.out, want) {
+			t.Errorf("err = %v, output = %q", res.err, res.out)
+		}
 	}
 }
 
@@ -523,8 +534,6 @@ func TestSecretsStayOutOfErrors(t *testing.T) {
 	for _, args := range []string{
 		"api-credential create --service 5",
 		"smtp-credential create --service 5",
-		"inbound-route create --domain 7 --pattern sales --mode webhook --webhook-url https://example.com/hook",
-		"inbound-route update 9 --mode webhook",
 	} {
 		t.Run(args, func(t *testing.T) {
 			res := phctl(t, answer(http.StatusCreated, `{"key":"`+testSecret+`","password":"`+testSecret+`","webhook_secret":"`+testSecret+`"}`),
@@ -563,19 +572,6 @@ func TestCredentialCreateRequiresTheSecret(t *testing.T) {
 	}
 }
 
-// Switching to webhook mode issues a secret that is shown once, so it is
-// printed even when another part of the change was not applied.
-func TestInboundRouteUpdateShowsSecretBeforeFailing(t *testing.T) {
-	res := phctl(t, answer(http.StatusOK, with(routeJSON, `{`, `{"webhook_secret":"`+testSecret+`",`)), "",
-		"inbound-route", "update", "9", "--mode", "webhook", "--forward-to", "a@example.com")
-	if !strings.Contains(res.out, testSecret) {
-		t.Errorf("secret is lost: %q", res.out)
-	}
-	if res.err == nil || !strings.Contains(res.err.Error(), "forward_to") {
-		t.Errorf("err = %v, want the field that was not applied", res.err)
-	}
-}
-
 const testEmailKey = "phme_not-a-real-key"
 
 func TestSend(t *testing.T) {
@@ -592,6 +588,7 @@ func TestSend(t *testing.T) {
 		stdin string
 		key   string
 		body  string
+		reply string
 	}{
 		"text": {args: append(minimal[:7:7], "--text", "Hello"), key: testEmailKey,
 			body: `{"from_address":"a@example.com","to":["b@example.com"],"subject":"Hi","plain_body":"Hello"}`},
@@ -600,6 +597,10 @@ func TestSend(t *testing.T) {
 		"key from stdin": {args: append(minimal[:7:7], "--text", "Hello", "--api-key-stdin"), stdin: testEmailKey + "\n",
 			body: `{"from_address":"a@example.com","to":["b@example.com"],"subject":"Hi","plain_body":"Hello"}`},
 		"everything": {
+			reply: with(sentJSON, `}]}`, `},{"address":"c@example.com","message_id":"m-2","status":"queued"},`+
+				`{"address":"d@example.com","message_id":"m-3","status":"queued"},`+
+				`{"address":"e@example.com","message_id":"m-4","status":"queued"},`+
+				`{"address":"f@example.com","message_id":"m-5","status":"queued"}]}`),
 			args: append(minimal[:7:7], "--to", "c@example.com,d@example.com", "--cc", "e@example.com", "--bcc", "f@example.com",
 				"--reply-to", "g@example.com", "--html-file", html, "--text", "Hello", "--header", "X-Tag: a:b, c",
 				"--track-opens", "--track-clicks=false", "--attach", note),
@@ -612,7 +613,10 @@ func TestSend(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(apiKeyEnv, tc.key)
-			res := phctl(t, answer(http.StatusOK, sentJSON), tc.stdin, tc.args...)
+			if tc.reply == "" {
+				tc.reply = sentJSON
+			}
+			res := phctl(t, answer(http.StatusOK, tc.reply), tc.stdin, tc.args...)
 			if res.err != nil || len(res.requests) != 1 {
 				t.Fatalf("err = %v, requests = %v", res.err, res.requests)
 			}
@@ -666,6 +670,87 @@ func TestSendFailures(t *testing.T) {
 				t.Errorf("key leaked: %v", res.err)
 			}
 		})
+	}
+}
+
+// Some recipients were refused: a script must not take that for a full success,
+// and the output must still say who got the message.
+func TestSendReportsRefusedRecipients(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	partial := with(with(sentJSON, `"status":"queued",`, `"status":"partial",`),
+		`}]}`, `},{"address":"c@example.com","message_id":"m-2","status":"failed"},{"address":"d@example.com","message_id":"m-3","status":"unknown"}]}`)
+	for _, format := range []string{"table", "json", "yaml"} {
+		res := phctl(t, answer(http.StatusOK, partial), "", "send", "-o", format, "--from", "a@example.com",
+			"--to", "b@example.com,c@example.com,d@example.com", "--subject", "Hi", "--text", "x")
+		if res.err == nil || !strings.Contains(res.err.Error(), "c@example.com (failed), d@example.com (unknown)") ||
+			strings.Contains(res.err.Error(), "b@example.com") {
+			t.Errorf("%s: err = %v", format, res.err)
+		}
+		for _, want := range []string{"abc@example.com", "b@example.com", "m-2", "m-3", "partial", "queued", "failed", "unknown"} {
+			if !strings.Contains(res.out, want) {
+				t.Errorf("%s: missing %q in %q", format, want, res.out)
+			}
+		}
+		switch format {
+		case "json":
+			sameJSON(t, res.out, partial)
+		case "yaml":
+			var got any
+			if err := yaml.Unmarshal([]byte(res.out), &got); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameJSON(t, string(doc), partial)
+		}
+	}
+}
+
+func TestSendRequiresConfirmationForEveryRecipient(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	duplicate := with(sentJSON, `}]}`, `},{"address":"c@example.com","message_id":"abc@example.com","status":"queued"}]}`)
+	for name, tc := range map[string]struct{ to, reply string }{
+		"partial with only queued rows": {"b@example.com", with(sentJSON, `"status":"queued",`, `"status":"partial",`)},
+		"missing recipient":             {"b@example.com,c@example.com", sentJSON},
+		"wrong recipient":               {"other@example.com", sentJSON},
+		"no receipts":                   {"b@example.com", strings.Split(sentJSON, `"messages":`)[0] + `"messages":[]}`},
+		"missing message id":            {"b@example.com", strings.ReplaceAll(sentJSON, "abc@example.com", "")},
+		"wrong first id":                {"b@example.com", with(sentJSON, "abc@example.com", "other-id")},
+		"duplicate id":                  {"b@example.com,c@example.com", duplicate},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := phctl(t, answer(http.StatusOK, tc.reply), "", "send", "-o", "json", "--from", "a@example.com",
+				"--to", tc.to, "--subject", "Hi", "--text", "x")
+			if res.err == nil || !strings.Contains(res.err.Error(), "email message list") {
+				t.Errorf("err = %v", res.err)
+			}
+			sameJSON(t, res.out, tc.reply)
+		})
+	}
+}
+
+func TestSendShowsQueuedIDWhenFirstRecipientFailed(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	reply := `{"message_id":"first","queued_at":"2026-12-01T10:00:00Z","status":"partial","messages":[` +
+		`{"address":"b@example.com","message_id":"first","status":"failed"},` +
+		`{"address":"c@example.com","message_id":"second","status":"queued"}]}`
+	res := phctl(t, answer(http.StatusOK, reply), "", "send", "--from", "a@example.com",
+		"--to", "b@example.com", "--cc", "c@example.com", "--subject", "Hi", "--text", "x")
+	if res.err == nil || !strings.Contains(res.err.Error(), "b@example.com (failed)") ||
+		!strings.Contains(res.out, "c@example.com") || !strings.Contains(res.out, "second") {
+		t.Errorf("err = %v, out = %q", res.err, res.out)
+	}
+}
+
+func TestSendAcceptsNormalizedRecipient(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	reply := with(sentJSON, "b@example.com", "b@xn--bcher-kva.example")
+	res := phctl(t, answer(http.StatusOK, reply), "", "send", "--from", "a@example.com",
+		"--to", " b@b\u00fccher\u3002EXAMPLE. ", "--subject", "Hi", "--text", "x")
+	if res.err != nil {
+		t.Fatal(res.err)
 	}
 }
 

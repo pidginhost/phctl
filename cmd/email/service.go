@@ -181,55 +181,6 @@ var serviceCancelCmd = &cobra.Command{
 	},
 }
 
-var dedicatedIPCmd = &cobra.Command{
-	Use:   "dedicated-ip",
-	Short: "Manage the dedicated sending IP of an email service",
-	Args:  cobra.NoArgs,
-}
-
-var dedicatedIPAddCmd = &cobra.Command{
-	Use:   "add <service-id>",
-	Short: "Send from an IP address of your own (pro and business tiers)",
-	Args:  cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		s, err := callOn(cmd, args[0], "adding a dedicated IP to email service",
-			"Add a dedicated IP to email service %d? This is a paid add-on.",
-			func(ctx context.Context, api *pidginhost.EmailAPIService, id int32) (*pidginhost.EmailService, *http.Response, error) {
-				return api.EmailServicesDedicatedIpCreate(ctx, id).Execute()
-			})
-		if err != nil || s == nil {
-			return err
-		}
-		if !s.DedicatedIpAddon {
-			return fmt.Errorf("adding a dedicated IP to email service %d: service reports no dedicated IP", s.Id)
-		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), s,
-			"Email service %d sends from a dedicated IP.\n", s.Id)
-	},
-}
-
-var dedicatedIPRemoveCmd = &cobra.Command{
-	Use:     "remove <service-id>",
-	Aliases: []string{"delete", "rm"},
-	Short:   "Go back to the shared sending IPs",
-	Args:    cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		s, err := callOn(cmd, args[0], "removing the dedicated IP of email service",
-			"Remove the dedicated IP of email service %d? The address is released, and you may not get the same one again.",
-			func(ctx context.Context, api *pidginhost.EmailAPIService, id int32) (*pidginhost.EmailService, *http.Response, error) {
-				return api.EmailServicesDedicatedIpDestroy(ctx, id).Execute()
-			})
-		if err != nil || s == nil {
-			return err
-		}
-		if s.DedicatedIpAddon {
-			return fmt.Errorf("removing the dedicated IP of email service %d: service still reports a dedicated IP", s.Id)
-		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), s,
-			"Email service %d sends from the shared IPs.\n", s.Id)
-	},
-}
-
 var statsCmd = &cobra.Command{
 	Use:   "stats",
 	Short: "Show the sending statistics of an email service",
@@ -287,13 +238,9 @@ func init() {
 	statsCmd.Flags().String("start", "", "First day, YYYY-MM-DD")
 	statsCmd.Flags().String("end", "", "Last day, YYYY-MM-DD")
 
-	dedicatedIPCmd.AddCommand(dedicatedIPAddCmd)
-	dedicatedIPCmd.AddCommand(dedicatedIPRemoveCmd)
-
 	serviceCmd.AddCommand(serviceListCmd)
 	serviceCmd.AddCommand(serviceGetCmd)
 	serviceCmd.AddCommand(serviceSubscribeCmd)
 	serviceCmd.AddCommand(serviceChangeTierCmd)
 	serviceCmd.AddCommand(serviceCancelCmd)
-	serviceCmd.AddCommand(dedicatedIPCmd)
 }

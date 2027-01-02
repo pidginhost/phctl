@@ -58,6 +58,7 @@ func TestSDKResourceResponses(t *testing.T) {
 		{"storage bucket get 7", sdkBucketJSON, "object", "3221225472"},
 		{"storage bucket create --name assets --quota 50", sdkBucketJSON, "object", "assets"},
 		{"storage bucket resize 7 --quota 50", sdkBucketJSON, "object", "resized"},
+		{"storage bucket retry-provision 7", strings.Replace(sdkBucketJSON, `"active"`, `"provisioning"`, 1), "object", "Bucket 7"},
 		{"storage bucket visibility 7 --private", sdkBucketJSON, "object", "private"},
 		{"dedicated server list", sdkDedicatedJSON, "page", "metal.example.test"},
 		{"dedicated server get 7", sdkDedicatedJSON, "object", "99.00"},

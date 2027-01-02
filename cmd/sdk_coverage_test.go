@@ -55,13 +55,17 @@ var uncoveredSDKOperations = map[string]string{
 	"DomainTldList":                             viaRaw,
 	"EmailApiCredentialsCreate":                 needsScope,
 	"EmailDomainsCreate":                        needsScope,
-	"EmailInboundRoutesCreate":                  needsScope,
 	"EmailSandboxAddressesCreate":               needsScope,
 	"EmailServicesPartialUpdate":                "every field is read-only",
 	"EmailSmtpCredentialsCreate":                needsScope,
 	"EmailSuppressionsCreate":                   needsScope,
+	"FreednsDnsAddDomainCreate":                 notOpenYet,
+	"FreednsDnsExternalDomainsList":             notOpenYet,
+	"FreednsDnsRemoveDomainCreate":              notOpenYet,
 	"HostingHostingList":                        viaRaw,
 	"HostingHostingRetrieve":                    viaRaw,
+	"HostingHostingRevisionsRetrieve":           viaRaw,
+	"HostingHostingRevisionsUpdate":             viaRaw,
 	"HostingHostingSitesCreate":                 viaRaw,
 	"HostingHostingSitesDeploysCreate":          viaRaw,
 	"HostingHostingSitesDeploysRetrieve":        viaRaw,
@@ -96,6 +100,7 @@ const (
 	viaPatch   = "the command sends the PATCH twin"
 	viaRaw     = "the command calls the route without the SDK"
 	viaVolumes = "same rows as the /cloud/volumes/ routes"
+	notOpenYet = "the API refuses it until FreeDNS opens for domains registered elsewhere"
 	needsScope = "the API only accepts the create under a service or a domain"
 )
 
