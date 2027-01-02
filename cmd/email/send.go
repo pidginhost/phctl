@@ -2,7 +2,6 @@ package email
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +10,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	pidginhost "github.com/pidginhost/sdk-go"
@@ -103,6 +103,64 @@ func attachments(paths []string) ([]pidginhost.AttachmentRequest, error) {
 	return files, nil
 }
 
+// The API returns one result per recipient, in To, Cc, Bcc order. The first
+// message ID can belong to a refused recipient.
+func printSendResult(cmd *cobra.Command, sent *pidginhost.EmailSendResponse) error {
+	var writeErr error
+	err := output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), sent, func(w io.Writer) {
+		if len(sent.Messages) == 1 && sent.Status == pidginhost.EMAILSENDRESPONSESTATUSENUM_QUEUED &&
+			sent.Messages[0].Status == pidginhost.SENTMESSAGESTATUSENUM_QUEUED {
+			_, writeErr = fmt.Fprintf(w, "Email %s (message ID: %s).\n", sent.Status, mailText(sent.MessageId))
+			return
+		}
+		tw := output.NewTabWriter(w)
+		fmt.Fprintf(tw, "Email %s.\n", sent.Status)
+		output.PrintRow(tw, "RECIPIENT", "STATUS", "MESSAGE ID")
+		for _, m := range sent.Messages {
+			output.PrintRow(tw, mailText(m.Address), m.Status, mailText(m.MessageId))
+		}
+		writeErr = tw.Flush()
+	})
+	return errors.Join(err, writeErr)
+}
+
+var domainSeparators = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
+
+func matchesRecipient(requested, returned string) bool {
+	local, domain, ok := strings.Cut(strings.TrimSpace(requested), "@")
+	gotLocal, gotDomain, found := strings.Cut(returned, "@")
+	// The API folds domain separators and returns IDNA labels.
+	return ok && found && local == gotLocal && cmdutil.MatchesDNSName(domainSeparators.Replace(domain), gotDomain)
+}
+
+func checkSendResult(body *pidginhost.SendRequest, sent *pidginhost.EmailSendResponse) error {
+	const advice = "Check 'email message list' before sending again"
+	recipients := slices.Concat(body.To, body.Cc, body.Bcc)
+	var unconfirmed []string
+	seen := make(map[string]bool)
+	for _, m := range sent.Messages {
+		if m.Status != pidginhost.SENTMESSAGESTATUSENUM_QUEUED {
+			unconfirmed = append(unconfirmed, fmt.Sprintf("%s (%s)", mailText(m.Address), m.Status))
+		} else if strings.TrimSpace(m.MessageId) == "" || seen[m.MessageId] {
+			unconfirmed = append(unconfirmed, mailText(m.Address)+" (invalid message ID)")
+		}
+		seen[m.MessageId] = true
+	}
+	for i, address := range recipients {
+		if i >= len(sent.Messages) || !matchesRecipient(address, sent.Messages[i].Address) {
+			unconfirmed = append(unconfirmed, mailText(address)+" (missing result)")
+		}
+	}
+	if len(unconfirmed) > 0 {
+		return fmt.Errorf("sending email: not confirmed for %s. %s", strings.Join(unconfirmed, ", "), advice)
+	}
+	if sent.Status != pidginhost.EMAILSENDRESPONSESTATUSENUM_QUEUED || len(sent.Messages) == 0 ||
+		len(sent.Messages) != len(recipients) || sent.MessageId != sent.Messages[0].MessageId {
+		return fmt.Errorf("sending email: inconsistent %s result. %s", sent.Status, advice)
+	}
+	return nil
+}
+
 var sendCmd = &cobra.Command{
 	Use:   "send",
 	Short: "Send an email",
@@ -187,13 +245,9 @@ service, from 'phctl email api-credential create', in the environment variable
 		if sent == nil {
 			return fmt.Errorf("sending email: server returned no result")
 		}
-		// Any JSON value or null: the API passes on what the mail server gave.
-		id, err := json.Marshal(sent.MessageId)
-		if err != nil {
-			return err
-		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), sent,
-			"Email %s (message ID: %s).\n", sent.Status, id)
+		// Preserve the receipts even when only some recipients were queued.
+		printErr := printSendResult(cmd, sent)
+		return errors.Join(printErr, checkSendResult(&body, sent))
 	},
 }
 
@@ -209,8 +263,8 @@ func init() {
 	sendCmd.Flags().String("html", "", "HTML body")
 	sendCmd.Flags().String("html-file", "", "File with the HTML body ('-' for stdin)")
 	sendCmd.Flags().StringArray("header", nil, "Extra header as \"Name: value\", repeatable")
-	sendCmd.Flags().Bool("track-opens", false, "Track opens")
-	sendCmd.Flags().Bool("track-clicks", false, "Track clicks")
+	sendCmd.Flags().Bool("track-opens", false, "Request open tracking (currently unavailable)")
+	sendCmd.Flags().Bool("track-clicks", false, "Request click tracking (currently unavailable)")
 	sendCmd.Flags().StringArray("attach", nil, "File to attach, repeatable")
 	sendCmd.Flags().Bool("api-key-stdin", false, "Read the email API key from stdin")
 	sendCmd.MarkFlagsMutuallyExclusive("text", "text-file")
