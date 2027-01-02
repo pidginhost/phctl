@@ -29,6 +29,7 @@ var messageListCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		service, _ := cmd.Flags().GetInt32("service")
 		limit, _ := cmd.Flags().GetInt("limit")
+		recipient := given(cmd, "recipient", cmd.Flags().GetString)
 		if limit < 0 {
 			return errors.New("--limit cannot be negative")
 		}
@@ -38,7 +39,11 @@ var messageListCmd = &cobra.Command{
 		}
 		seen := 0
 		messages, err := cmdutil.FetchAll(func(page int32) ([]pidginhost.EmailMessageSummary, bool, error) {
-			resp, _, err := api.EmailServicesMessagesRetrieve(cmd.Context(), service).Page(page).PerPage(messagesPerPage).Execute()
+			req := api.EmailServicesMessagesRetrieve(cmd.Context(), service).Page(page).PerPage(messagesPerPage)
+			if recipient != nil {
+				req = req.Recipient(*recipient)
+			}
+			resp, _, err := req.Execute()
 			if err != nil {
 				return nil, false, err
 			}
@@ -57,9 +62,9 @@ var messageListCmd = &cobra.Command{
 		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), messages, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
-			output.PrintRow(tw, "ID", "STATUS", "LAST EVENT")
+			output.PrintRow(tw, "ID", "RECIPIENT", "STATUS", "LAST EVENT", "REASON")
 			for _, m := range messages {
-				output.PrintRow(tw, m.MessageId, m.Status, m.LastEventAt)
+				output.PrintRow(tw, m.MessageId, m.Recipient, m.Status, m.LastEventAt, m.Reason)
 			}
 			tw.Flush()
 		})
@@ -68,12 +73,8 @@ var messageListCmd = &cobra.Command{
 
 var messageGetCmd = &cobra.Command{
 	Use:   "get <message-id>",
-	Short: "Get a message as JSON",
-	Long: `Get a message as JSON.
-
-Take the ID from 'email message list'. The ID that 'email send' prints is a
-different one and is not found here.`,
-	Args: cobra.ExactArgs(1),
+	Short: "Show what happened to a message",
+	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		api, err := newAPI()
 		if err != nil {
@@ -86,22 +87,28 @@ different one and is not found here.`,
 		if m == nil {
 			return fmt.Errorf("getting email message %s: server returned no message", args[0])
 		}
-		// The API passes on the mail server's answer, refusals included, as a 200.
-		if status, ok := m["status"]; ok && status != "success" {
-			return fmt.Errorf("getting email message %s: mail server answered %v: %v", args[0], status, m["data"])
-		}
-		// The schema names no fields, so there are no columns to print.
-		format := cmdutil.OutputFormat(cmd)
-		if format == output.FormatTable {
-			format = output.FormatJSON
-		}
-		return output.Print(cmd.OutOrStdout(), format, m, nil)
+		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), m, func(w io.Writer) {
+			tw := output.NewTabWriter(w)
+			output.PrintRow(tw, "ID:", m.MessageId)
+			output.PrintRow(tw, "Recipient:", m.Recipient)
+			output.PrintRow(tw, "Status:", m.Status)
+			output.PrintRow(tw, "Reason:", m.Reason)
+			tw.Flush()
+			fmt.Fprintln(w)
+			tw = output.NewTabWriter(w)
+			output.PrintRow(tw, "TIME", "STATUS", "BOUNCE", "CODE", "RESPONSE")
+			for _, e := range m.Events {
+				output.PrintRow(tw, e.Time, e.Status, e.BounceType, output.Pstr(e.ResponseCode.Get()), e.ResponseText)
+			}
+			tw.Flush()
+		})
 	},
 }
 
 func init() {
 	messageListCmd.Flags().Int32("service", 0, "Email service ID (required)")
 	messageListCmd.Flags().Int("limit", 0, "Show only the latest messages, up to this many (0 for all)")
+	messageListCmd.Flags().String("recipient", "", "Only recipients whose address contains this text")
 	_ = messageListCmd.MarkFlagRequired("service")
 
 	messageCmd.AddCommand(messageListCmd)

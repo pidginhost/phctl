@@ -312,12 +312,58 @@ func TestBucketDeleteReportsCancelling(t *testing.T) {
 	}
 }
 
+// A bucket that was never created is removed at once, without a grace period.
+func TestBucketDeleteAcceptsTerminating(t *testing.T) {
+	_, out, _, err := run(t, bucketDeleteCmd, []string{"7"},
+		func(*stub) (int, string) { return http.StatusAccepted, `{"id":7,"status":"terminating"}` },
+		"table", "", true)
+	if err != nil || !strings.Contains(out, "terminating") {
+		t.Errorf("err = %v, out = %q", err, out)
+	}
+}
+
 func TestBucketDeleteRejectsUnchangedStatus(t *testing.T) {
 	_, _, _, err := run(t, bucketDeleteCmd, []string{"7"},
 		func(*stub) (int, string) { return http.StatusAccepted, `{"id":7,"status":"active"}` },
 		"table", "", true)
 	if err == nil {
 		t.Fatal("expected an error when delete did not move the bucket to cancelling")
+	}
+}
+
+// --- retry-provision ---
+
+func TestBucketRetryProvision(t *testing.T) {
+	retried := strings.Replace(bucketJSON, `"status":"active"`, `"status":"provisioning"`, 1)
+	st, out, _, err := run(t, bucketRetryProvisionCmd, []string{"7"},
+		func(*stub) (int, string) { return http.StatusAccepted, retried }, "table", "", false)
+	if err != nil {
+		t.Fatalf("RunE: %v", err)
+	}
+	if st.method != http.MethodPost || st.path != "/api/cloud/buckets/7/retry-provision/" {
+		t.Errorf("request = %s %s", st.method, st.path)
+	}
+	if !strings.Contains(out, "Bucket 7") || !strings.Contains(out, "provisioning") {
+		t.Errorf("out = %q", out)
+	}
+}
+
+func TestBucketRetryProvisionFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code           int
+		response, want string
+	}{
+		"refused":      {http.StatusBadRequest, `{"detail":"Insufficient funds."}`, "Insufficient funds."},
+		"no bucket":    {http.StatusAccepted, `null`, "server returned no bucket"},
+		"other bucket": {http.StatusAccepted, strings.Replace(bucketJSON, `"id":7`, `"id":8`, 1), "bucket 8"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, out, _, err := run(t, bucketRetryProvisionCmd, []string{"7"},
+				func(*stub) (int, string) { return tc.code, tc.response }, "table", "", false)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || out != "" {
+				t.Errorf("err = %v, out = %q", err, out)
+			}
+		})
 	}
 }
 

@@ -32,6 +32,7 @@ func printDomain(cmd *cobra.Command, d *pidginhost.SendingDomain) error {
 		output.PrintRow(tw, "Inbound mail:", d.UseInbound)
 		output.PrintRow(tw, "DKIM selector:", d.DkimSelector)
 		output.PrintRow(tw, "DKIM record:", d.DkimRecord)
+		output.PrintRow(tw, "Return-path CNAME:", d.ReturnPathRecord)
 		output.PrintRow(tw, "SPF record:", d.SpfRecord)
 		output.PrintRow(tw, "DMARC record:", d.DmarcRecord)
 		output.PrintRow(tw, "Verified:", output.Pstr(d.VerifiedAt.Get()))
@@ -95,12 +96,12 @@ var domainAddCmd = &cobra.Command{
 	Long: `Add a sending domain to an email service.
 
 --dns-source says who publishes the DNS records:
-  manual            you do, with the DKIM, SPF and DMARC records this command prints
+  manual            you do, with the records this command prints
   freedns_internal  FreeDNS, in the zone of a domain registered here (--managed-domain)
   freedns_external  FreeDNS, in the zone of an external domain (--managed-external-domain)
 
-A domain with manual DNS also needs a return-path CNAME record, and an MX record
-for inbound mail. The API does not report these two: take them from the panel.`,
+With manual DNS, publish the DKIM record at <selector>._domainkey.<name> and the
+return-path CNAME at psrp.<name>. Both are required.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flags := cmd.Flags()
@@ -136,7 +137,7 @@ for inbound mail. The API does not report these two: take them from the panel.`,
 					return errors.New("freedns_external requires a positive --managed-external-domain and no --managed-domain")
 				}
 			}
-			prompt := fmt.Sprintf("Publish mail records for %s in its FreeDNS zone? Its current SPF and DMARC records are replaced.", name)
+			prompt := fmt.Sprintf("Publish mail records for %s in its FreeDNS zone? Records that are already there stay as they are.", name)
 			if body.GetUseInbound() {
 				prompt += " An MX record is added, so mail for the domain can start arriving here."
 			}
@@ -206,37 +207,17 @@ var domainRotateDKIMCmd = &cobra.Command{
 	},
 }
 
-var domainInboundCmd = &cobra.Command{
-	Use:   "inbound <id>",
-	Short: "Turn inbound mail on or off for a sending domain",
-	Args:  cobra.ExactArgs(1),
+var domainDeleteCmd = &cobra.Command{
+	Use:     "delete <id>",
+	Aliases: []string{"rm"},
+	Short:   "Delete a sending domain",
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		enable, _ := cmd.Flags().GetBool("enable")
-		disable, _ := cmd.Flags().GetBool("disable")
-		if enable == disable {
-			return errors.New("pass exactly one of --enable or --disable")
-		}
-		prompt := "Turn on inbound mail for sending domain %d? With FreeDNS an MX record is added, so mail for the domain can start arriving here."
-		if disable {
-			prompt = "Turn off inbound mail for sending domain %d? Its inbound routes cannot be changed while it is off. A published MX record stays."
-		}
-		d, err := callOn(cmd, args[0], "changing inbound mail of sending domain", prompt,
-			func(ctx context.Context, api *pidginhost.EmailAPIService, id int32) (*pidginhost.SendingDomain, *http.Response, error) {
-				return api.EmailDomainsToggleInboundCreate(ctx, id).
-					ToggleInboundRequest(pidginhost.ToggleInboundRequest{Enable: &enable}).Execute()
+		return remove(cmd, args[0], "sending domain",
+			"Delete sending domain %d? You can no longer send from its addresses.",
+			func(ctx context.Context, api *pidginhost.EmailAPIService, id int32) (*http.Response, error) {
+				return api.EmailDomainsDestroy(ctx, id).Execute()
 			})
-		if err != nil || d == nil {
-			return err
-		}
-		state := "disabled"
-		if d.UseInbound {
-			state = "enabled"
-		}
-		if d.UseInbound != enable {
-			return fmt.Errorf("changing inbound mail of sending domain %d: it is still %s", d.Id, state)
-		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), d,
-			"Inbound mail for sending domain %d is %s.\n", d.Id, state)
 	},
 }
 
@@ -253,13 +234,10 @@ func init() {
 		_ = domainAddCmd.MarkFlagRequired(name)
 	}
 
-	domainInboundCmd.Flags().Bool("enable", false, "Turn inbound mail on")
-	domainInboundCmd.Flags().Bool("disable", false, "Turn inbound mail off")
-
 	domainCmd.AddCommand(domainListCmd)
 	domainCmd.AddCommand(domainGetCmd)
 	domainCmd.AddCommand(domainAddCmd)
 	domainCmd.AddCommand(domainVerifyCmd)
 	domainCmd.AddCommand(domainRotateDKIMCmd)
-	domainCmd.AddCommand(domainInboundCmd)
+	domainCmd.AddCommand(domainDeleteCmd)
 }

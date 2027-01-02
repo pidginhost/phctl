@@ -2,7 +2,6 @@ package email
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -187,13 +186,21 @@ service, from 'phctl email api-credential create', in the environment variable
 		if sent == nil {
 			return fmt.Errorf("sending email: server returned no result")
 		}
-		// Any JSON value or null: the API passes on what the mail server gave.
-		id, err := json.Marshal(sent.MessageId)
-		if err != nil {
+		if err := output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), sent,
+			"Email %s (message ID: %s).\n", sent.Status, sent.MessageId); err != nil {
 			return err
 		}
-		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), sent,
-			"Email %s (message ID: %s).\n", sent.Status, id)
+		var unconfirmed []string
+		for _, m := range sent.Messages {
+			if m.Status != pidginhost.SENTMESSAGESTATUSENUM_QUEUED {
+				unconfirmed = append(unconfirmed, fmt.Sprintf("%s (%s)", m.Address, m.Status))
+			}
+		}
+		if unconfirmed != nil {
+			return fmt.Errorf("sending email: not confirmed for %s; see 'email message list' before you send it again",
+				strings.Join(unconfirmed, ", "))
+		}
+		return nil
 	},
 }
 

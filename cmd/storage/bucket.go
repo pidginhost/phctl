@@ -175,11 +175,40 @@ var bucketDeleteCmd = &cobra.Command{
 		if resp.Id != id {
 			return fmt.Errorf("deleting bucket %d: server reported cancellation for bucket %d", id, resp.Id)
 		}
-		if resp.Status != "cancelling" {
-			return fmt.Errorf("deleting bucket %d: server reported status %q instead of cancelling", id, resp.Status)
+		// A bucket that was never created has no grace period: it goes straight to terminating.
+		if resp.Status != "cancelling" && resp.Status != "terminating" {
+			return fmt.Errorf("deleting bucket %d: server reported status %q, so it is not being deleted", id, resp.Status)
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp,
 			"Bucket %d %s.\n", resp.Id, resp.Status)
+	},
+}
+
+var bucketRetryProvisionCmd = &cobra.Command{
+	Use:   "retry-provision <id>",
+	Short: "Retry a bucket that could not be created",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		id, err := cmdutil.ParseInt32(args[0])
+		if err != nil {
+			return err
+		}
+		c, err := client.New()
+		if err != nil {
+			return err
+		}
+		b, _, err := c.CloudAPI.CloudBucketsRetryProvisionCreate(cmd.Context(), id).Execute()
+		if err != nil {
+			return cmdutil.APIError("retrying bucket", err)
+		}
+		if b == nil {
+			return fmt.Errorf("retrying bucket %d: server returned no bucket", id)
+		}
+		if b.Id != id {
+			return fmt.Errorf("retrying bucket %d: server returned bucket %d", id, b.Id)
+		}
+		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), b,
+			"Bucket %d is being created again, status %s.\n", b.Id, b.Status)
 	},
 }
 
@@ -419,6 +448,7 @@ func init() {
 	bucketCmd.AddCommand(bucketGetCmd)
 	bucketCmd.AddCommand(bucketCreateCmd)
 	bucketCmd.AddCommand(bucketDeleteCmd)
+	bucketCmd.AddCommand(bucketRetryProvisionCmd)
 	bucketCmd.AddCommand(bucketResizeCmd)
 	bucketCmd.AddCommand(bucketVisibilityCmd)
 	bucketCmd.AddCommand(bucketCredentialsCmd)

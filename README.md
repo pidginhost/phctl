@@ -112,7 +112,7 @@ as JSON. If JSON shows a price as `"12.50"`, YAML keeps it as a string.
 | `phctl context` | | Saved connections, for several accounts |
 | `phctl account` | | Profile, SSH keys, companies, API tokens, email history |
 | `phctl compute` | `c` | Servers, volumes, firewalls, IPs, networks, gateways, snapshots |
-| `phctl email` | | Email sending: services, domains, credentials, routes, suppressions, send |
+| `phctl email` | | Email sending: services, domains, credentials, suppressions, messages, send |
 | `phctl domain` | `dns` | Domains, TLDs, registrants, nameservers, transfers |
 | `phctl kubernetes` | `k8s` | Clusters, pools, nodes, LB firewall, port forwards, HTTP/TCP/UDP routes |
 | `phctl storage` | | S3 buckets: quota, visibility, credentials |
@@ -261,6 +261,7 @@ phctl storage bucket list
 phctl storage bucket create --name assets --quota 50
 phctl storage bucket resize 7 --quota 100
 phctl storage bucket visibility 7 --public     # asks first; --private needs no prompt
+phctl storage bucket retry-provision 7         # a bucket that could not be created
 phctl storage bucket delete 7
 
 # Bucket credentials -- these grant full read/write access to the bucket.
@@ -283,6 +284,7 @@ phctl email domain add --service 5 --name mail.example.com --dns-source freedns_
 phctl email api-credential create --service 5 --label ci   # prints the key once
 export PIDGINHOST_EMAIL_API_KEY=your-email-key
 phctl email send --from news@example.com --to you@example.com --subject "Hello" --text "Hi"
+phctl email message list --service 5 --recipient you@example.com
 
 # Support tickets. A ticket or a reply takes one file.
 phctl support ticket create --subject "Help" --department 1 --message "Issue..."

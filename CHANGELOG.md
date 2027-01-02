@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `storage bucket retry-provision` starts again the creation of a bucket that failed.
+- `email domain delete` deletes a sending domain.
+- `email message list` shows the recipient and the reason of a failure, and `--recipient` searches by address.
+- `email domain get` shows the return-path record, which a domain with manual DNS needs.
+
+### Changed
+
+- `email message get` shows a table with each delivery attempt. Its JSON and YAML have new fields, so update scripts that read them.
+- `email send` ends with an error that names the recipients it could not confirm.
+
+### Removed
+
+- `email domain inbound`, `email service dedicated-ip` and `email inbound-route create`, `update` and `delete`. The API no longer offers them.
+
+### Fixed
+
+- `storage bucket delete` no longer reports an error for a bucket that was never created.
+
 ## v0.30.0
 
 ### Added

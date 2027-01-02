@@ -18,8 +18,8 @@ import (
 
 var Cmd = &cobra.Command{
 	Use:   "email",
-	Short: "Send and receive email through your own domains",
-	Long: `Send and receive email through your own domains.
+	Short: "Send email through your own domains",
+	Long: `Send email through your own domains.
 
 Email is in beta: the API answers 403 or 404 for accounts without access.
 
