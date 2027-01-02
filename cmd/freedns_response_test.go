@@ -107,17 +107,26 @@ func TestExternalDomainAdd(t *testing.T) {
 	})
 }
 
+// The API answers with the ASCII name of the registered domain, also for a pasted
+// URL. An error here would hide that the domain was added.
 func TestExternalDomainNormalizedName(t *testing.T) {
-	out, err := runResponseCommand(t, "freedns external add Example.Test.", "table", externalWaiting)
-	if err != nil || !strings.Contains(out, "example.test") {
-		t.Errorf("normalized domain: out = %q, err = %v", out, err)
+	for _, tc := range []struct{ given, returned string }{
+		{"Example.Test.", "example.test"},
+		{"b\u00fccher.test", "xn--bcher-kva.test"},
+		{"https://example.test/", "example.test"},
+	} {
+		out, err := runResponseCommand(t, "freedns external add "+tc.given, "table",
+			strings.Replace(externalWaiting, `"example.test"`, `"`+tc.returned+`"`, 1))
+		if err != nil || !strings.Contains(out, tc.returned+": waiting_for_proof") {
+			t.Errorf("%s: out = %q, err = %v", tc.given, out, err)
+		}
 	}
 }
 
 func TestExternalDomainInvalidResponses(t *testing.T) {
 	const add = "freedns external add example.test"
 	for _, tc := range []struct{ name, command, body string }{
-		{"wrong domain", add, strings.Replace(externalWaiting, "example.test", "other.test", 1)},
+		{"no domain", add, strings.Replace(externalWaiting, `"example.test"`, `""`, 1)},
 		{"no nameservers", add, strings.Replace(externalWaiting, `["dns01.example.net","dns06.example.net"]`, "[]", 1)},
 		{"blank nameserver", add, strings.Replace(externalWaiting, "dns01.example.net", " ", 1)},
 		{"no confirmation", "freedns external remove example.test", `{"message":null}`},

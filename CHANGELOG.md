@@ -5,7 +5,6 @@
 ### Added
 
 - `freedns external add`, `list` and `remove` use FreeDNS for domains registered at other companies.
-- `freedns external list` shows TXT records for pending requests and distinguishes request expiry from zone removal.
 
 ## v0.31.0
 

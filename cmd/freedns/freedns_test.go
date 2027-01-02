@@ -81,8 +81,8 @@ func TestExternalAddRequest(t *testing.T) {
 
 func TestExternalAddHelp(t *testing.T) {
 	help := externalAddCmd.Long
-	if !strings.Contains(help, "freedns external list") || strings.Contains(help, "Run it again") {
-		t.Errorf("help should direct users to list for an existing request: %s", help)
+	if !strings.Contains(help, "freedns external list") || !strings.Contains(help, "replaces the address") {
+		t.Errorf("help should point to list and say what adding again does: %s", help)
 	}
 }
 

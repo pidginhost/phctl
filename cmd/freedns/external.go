@@ -102,8 +102,8 @@ FreeDNS to create the zone, then copy your records with --source external
 before changing nameservers. Otherwise, set the nameservers at the registrar
 to prove control. If the status is contact_support, contact support first.
 
-Use "phctl freedns external list" to check an existing request. Adding the
-same domain again will fail.`,
+Use "phctl freedns external list" to check an existing request. Adding the same
+domain again keeps its open request, but replaces the address given with --ip.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := client.New()
@@ -121,9 +121,9 @@ same domain again will fail.`,
 		if resp == nil {
 			return fmt.Errorf("adding external domain: server returned no response")
 		}
-		want := strings.TrimSuffix(strings.TrimSpace(args[0]), ".")
-		if want == "" || !strings.EqualFold(want, strings.TrimSuffix(resp.Domain, ".")) {
-			return fmt.Errorf("adding external domain: server returned %q for %q", resp.Domain, args[0])
+		// Not compared with the argument: the API returns the ASCII name, also for a pasted URL.
+		if resp.Domain == "" {
+			return fmt.Errorf("adding external domain: server returned no domain")
 		}
 		if resp.Status == pidginhost.EXTERNALDOMAINSTATUSENUM_WAITING_FOR_PROOF {
 			if len(resp.Nameservers) == 0 {
