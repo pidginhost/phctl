@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -404,6 +405,7 @@ func TestCommandsCheckTheResult(t *testing.T) {
 		{"domain verify 7", with(domainJSON, "verifying", "suspended"), "suspended"},
 		{"domain add --service 5 --name mail.example.com --dns-source manual --use-inbound", domainJSON, "7"},
 		{"sandbox-address get 8", sandboxJSON, "9"},
+		{"message get m-78", messageJSON, "m-77"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			res := phctl(t, answer(http.StatusOK, tc.response), "", append(strings.Fields(tc.args), "-f")...)
@@ -478,6 +480,43 @@ func TestMessageListPages(t *testing.T) {
 	}
 }
 
+func TestMessageTableEscapesMailServerReplies(t *testing.T) {
+	for args, doc := range map[string]string{
+		"message list --service 5": messagesJSON,
+		"message get m-77":         messageJSON,
+	} {
+		reply := strings.ReplaceAll(doc, "no such user", `no\tuser\r\n\u001b[2J`)
+		res := phctl(t, answer(http.StatusOK, reply), "", strings.Fields(args)...)
+		if res.err != nil || strings.ContainsAny(res.out, "\r\x1b") || !strings.Contains(res.out, `no\tuser\r\n\x1b[2J`) {
+			t.Errorf("%s: err = %v, table = %q", args, res.err, res.out)
+		}
+		res = phctl(t, answer(http.StatusOK, reply), "", strings.Fields(args+" -o json")...)
+		if res.err != nil || !strings.Contains(res.out, `no\tuser\r\n\u001b[2J`) {
+			t.Errorf("%s: err = %v, JSON = %q", args, res.err, res.out)
+		}
+	}
+}
+
+func TestDomainAddDoesNotPromiseInboundMail(t *testing.T) {
+	res := phctl(t, answer(http.StatusBadRequest, `{"use_inbound":["Inbound mail is not available."]}`), "y\n",
+		"domain", "add", "--service", "5", "--name", "mail.example.com", "--dns-source", "freedns_internal",
+		"--managed-domain", "3", "--use-inbound")
+	if res.err == nil || !strings.Contains(res.err.Error(), "Inbound mail is not available") || strings.Contains(res.stderr, "MX record") {
+		t.Errorf("err = %v, prompt = %q", res.err, res.stderr)
+	}
+}
+
+func TestDomainShowsPreviousDKIMRecordLifetime(t *testing.T) {
+	domain := with(domainJSON, `"dkim_previous_selector":""`, `"dkim_previous_selector":"old-selector"`)
+	for retire, want := range map[string]string{"null": "keep the old record", `"2027-01-03T10:00:00Z"`: "2027-01-03T10:00:00Z"} {
+		res := phctl(t, answer(http.StatusOK, with(domain, `"dkim_previous_retire_at":null`, `"dkim_previous_retire_at":`+retire)),
+			"", "domain", "get", "7")
+		if res.err != nil || !strings.Contains(res.out, "old-selector") || !strings.Contains(res.out, want) {
+			t.Errorf("err = %v, output = %q", res.err, res.out)
+		}
+	}
+}
+
 func TestSuppressionAddKeepsExistingEntry(t *testing.T) {
 	args := []string{"suppression", "add", "--service", "5", "--address", "a@example.com"}
 	res := phctl(t, answer(http.StatusOK, suppressionJSON), "", args...)
@@ -549,6 +588,7 @@ func TestSend(t *testing.T) {
 		stdin string
 		key   string
 		body  string
+		reply string
 	}{
 		"text": {args: append(minimal[:7:7], "--text", "Hello"), key: testEmailKey,
 			body: `{"from_address":"a@example.com","to":["b@example.com"],"subject":"Hi","plain_body":"Hello"}`},
@@ -557,6 +597,10 @@ func TestSend(t *testing.T) {
 		"key from stdin": {args: append(minimal[:7:7], "--text", "Hello", "--api-key-stdin"), stdin: testEmailKey + "\n",
 			body: `{"from_address":"a@example.com","to":["b@example.com"],"subject":"Hi","plain_body":"Hello"}`},
 		"everything": {
+			reply: with(sentJSON, `}]}`, `},{"address":"c@example.com","message_id":"m-2","status":"queued"},`+
+				`{"address":"d@example.com","message_id":"m-3","status":"queued"},`+
+				`{"address":"e@example.com","message_id":"m-4","status":"queued"},`+
+				`{"address":"f@example.com","message_id":"m-5","status":"queued"}]}`),
 			args: append(minimal[:7:7], "--to", "c@example.com,d@example.com", "--cc", "e@example.com", "--bcc", "f@example.com",
 				"--reply-to", "g@example.com", "--html-file", html, "--text", "Hello", "--header", "X-Tag: a:b, c",
 				"--track-opens", "--track-clicks=false", "--attach", note),
@@ -569,7 +613,10 @@ func TestSend(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(apiKeyEnv, tc.key)
-			res := phctl(t, answer(http.StatusOK, sentJSON), tc.stdin, tc.args...)
+			if tc.reply == "" {
+				tc.reply = sentJSON
+			}
+			res := phctl(t, answer(http.StatusOK, tc.reply), tc.stdin, tc.args...)
 			if res.err != nil || len(res.requests) != 1 {
 				t.Fatalf("err = %v, requests = %v", res.err, res.requests)
 			}
@@ -632,16 +679,78 @@ func TestSendReportsRefusedRecipients(t *testing.T) {
 	t.Setenv(apiKeyEnv, testEmailKey)
 	partial := with(with(sentJSON, `"status":"queued",`, `"status":"partial",`),
 		`}]}`, `},{"address":"c@example.com","message_id":"m-2","status":"failed"},{"address":"d@example.com","message_id":"m-3","status":"unknown"}]}`)
-	for _, format := range []string{"table", "json"} {
+	for _, format := range []string{"table", "json", "yaml"} {
 		res := phctl(t, answer(http.StatusOK, partial), "", "send", "-o", format, "--from", "a@example.com",
 			"--to", "b@example.com,c@example.com,d@example.com", "--subject", "Hi", "--text", "x")
 		if res.err == nil || !strings.Contains(res.err.Error(), "c@example.com (failed), d@example.com (unknown)") ||
 			strings.Contains(res.err.Error(), "b@example.com") {
 			t.Errorf("%s: err = %v", format, res.err)
 		}
-		if !strings.Contains(res.out, "abc@example.com") {
-			t.Errorf("%s: out = %q", format, res.out)
+		for _, want := range []string{"abc@example.com", "b@example.com", "m-2", "m-3", "partial", "queued", "failed", "unknown"} {
+			if !strings.Contains(res.out, want) {
+				t.Errorf("%s: missing %q in %q", format, want, res.out)
+			}
 		}
+		switch format {
+		case "json":
+			sameJSON(t, res.out, partial)
+		case "yaml":
+			var got any
+			if err := yaml.Unmarshal([]byte(res.out), &got); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameJSON(t, string(doc), partial)
+		}
+	}
+}
+
+func TestSendRequiresConfirmationForEveryRecipient(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	duplicate := with(sentJSON, `}]}`, `},{"address":"c@example.com","message_id":"abc@example.com","status":"queued"}]}`)
+	for name, tc := range map[string]struct{ to, reply string }{
+		"partial with only queued rows": {"b@example.com", with(sentJSON, `"status":"queued",`, `"status":"partial",`)},
+		"missing recipient":             {"b@example.com,c@example.com", sentJSON},
+		"wrong recipient":               {"other@example.com", sentJSON},
+		"no receipts":                   {"b@example.com", strings.Split(sentJSON, `"messages":`)[0] + `"messages":[]}`},
+		"missing message id":            {"b@example.com", strings.ReplaceAll(sentJSON, "abc@example.com", "")},
+		"wrong first id":                {"b@example.com", with(sentJSON, "abc@example.com", "other-id")},
+		"duplicate id":                  {"b@example.com,c@example.com", duplicate},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := phctl(t, answer(http.StatusOK, tc.reply), "", "send", "-o", "json", "--from", "a@example.com",
+				"--to", tc.to, "--subject", "Hi", "--text", "x")
+			if res.err == nil || !strings.Contains(res.err.Error(), "email message list") {
+				t.Errorf("err = %v", res.err)
+			}
+			sameJSON(t, res.out, tc.reply)
+		})
+	}
+}
+
+func TestSendShowsQueuedIDWhenFirstRecipientFailed(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	reply := `{"message_id":"first","queued_at":"2026-12-01T10:00:00Z","status":"partial","messages":[` +
+		`{"address":"b@example.com","message_id":"first","status":"failed"},` +
+		`{"address":"c@example.com","message_id":"second","status":"queued"}]}`
+	res := phctl(t, answer(http.StatusOK, reply), "", "send", "--from", "a@example.com",
+		"--to", "b@example.com", "--cc", "c@example.com", "--subject", "Hi", "--text", "x")
+	if res.err == nil || !strings.Contains(res.err.Error(), "b@example.com (failed)") ||
+		!strings.Contains(res.out, "c@example.com") || !strings.Contains(res.out, "second") {
+		t.Errorf("err = %v, out = %q", res.err, res.out)
+	}
+}
+
+func TestSendAcceptsNormalizedRecipient(t *testing.T) {
+	t.Setenv(apiKeyEnv, testEmailKey)
+	reply := with(sentJSON, "b@example.com", "b@xn--bcher-kva.example")
+	res := phctl(t, answer(http.StatusOK, reply), "", "send", "--from", "a@example.com",
+		"--to", " b@b\u00fccher\u3002EXAMPLE. ", "--subject", "Hi", "--text", "x")
+	if res.err != nil {
+		t.Fatal(res.err)
 	}
 }
 

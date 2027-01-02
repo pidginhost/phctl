@@ -261,7 +261,8 @@ phctl storage bucket list
 phctl storage bucket create --name assets --quota 50
 phctl storage bucket resize 7 --quota 100
 phctl storage bucket visibility 7 --public     # asks first; --private needs no prompt
-phctl storage bucket retry-provision 7         # a bucket that could not be created
+phctl storage bucket retry-provision 7         # retry a failed creation
+phctl storage bucket get 7                     # check when the bucket becomes active
 phctl storage bucket delete 7
 
 # Bucket credentials -- these grant full read/write access to the bucket.
@@ -283,7 +284,10 @@ phctl email domain list
 phctl email domain add --service 5 --name mail.example.com --dns-source freedns_internal --managed-domain 3
 phctl email api-credential create --service 5 --label ci   # prints the key once
 export PIDGINHOST_EMAIL_API_KEY=your-email-key
-phctl email send --from news@example.com --to you@example.com --subject "Hello" --text "Hi"
+# Wait for domain verification before sending.
+phctl email send --from news@mail.example.com --to you@example.com --subject "Hello" --text "Hi"
+# A partial send prints the results and exits with an error.
+# Check each recipient before resending to avoid duplicates.
 phctl email message list --service 5 --recipient you@example.com
 
 # Support tickets. A ticket or a reply takes one file.

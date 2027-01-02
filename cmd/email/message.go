@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 
 	pidginhost "github.com/pidginhost/sdk-go"
 	"github.com/spf13/cobra"
@@ -21,6 +22,17 @@ var messageCmd = &cobra.Command{
 
 // The largest page the API gives.
 const messagesPerPage = 200
+
+// A reply from the recipient's mail server can include line breaks and terminal
+// controls. Quote those in human-readable output only.
+func mailText(s string) string {
+	for _, r := range s {
+		if !strconv.IsPrint(r) {
+			return strconv.Quote(s)
+		}
+	}
+	return s
+}
 
 var messageListCmd = &cobra.Command{
 	Use:   "list",
@@ -64,7 +76,7 @@ var messageListCmd = &cobra.Command{
 			tw := output.NewTabWriter(w)
 			output.PrintRow(tw, "ID", "RECIPIENT", "STATUS", "LAST EVENT", "REASON")
 			for _, m := range messages {
-				output.PrintRow(tw, m.MessageId, m.Recipient, m.Status, m.LastEventAt, m.Reason)
+				output.PrintRow(tw, mailText(m.MessageId), mailText(m.Recipient), m.Status, m.LastEventAt, mailText(m.Reason))
 			}
 			tw.Flush()
 		})
@@ -87,18 +99,21 @@ var messageGetCmd = &cobra.Command{
 		if m == nil {
 			return fmt.Errorf("getting email message %s: server returned no message", args[0])
 		}
+		if m.MessageId != args[0] {
+			return fmt.Errorf("getting email message %q: server returned message %q", args[0], m.MessageId)
+		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), m, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
-			output.PrintRow(tw, "ID:", m.MessageId)
-			output.PrintRow(tw, "Recipient:", m.Recipient)
+			output.PrintRow(tw, "ID:", mailText(m.MessageId))
+			output.PrintRow(tw, "Recipient:", mailText(m.Recipient))
 			output.PrintRow(tw, "Status:", m.Status)
-			output.PrintRow(tw, "Reason:", m.Reason)
+			output.PrintRow(tw, "Reason:", mailText(m.Reason))
 			tw.Flush()
 			fmt.Fprintln(w)
 			tw = output.NewTabWriter(w)
 			output.PrintRow(tw, "TIME", "STATUS", "BOUNCE", "CODE", "RESPONSE")
 			for _, e := range m.Events {
-				output.PrintRow(tw, e.Time, e.Status, e.BounceType, output.Pstr(e.ResponseCode.Get()), e.ResponseText)
+				output.PrintRow(tw, e.Time, e.Status, mailText(e.BounceType), output.Pstr(e.ResponseCode.Get()), mailText(e.ResponseText))
 			}
 			tw.Flush()
 		})

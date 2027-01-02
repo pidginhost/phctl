@@ -4,15 +4,15 @@
 
 ### Added
 
-- `storage bucket retry-provision` starts again the creation of a bucket that failed.
+- `storage bucket retry-provision` retries a failed bucket creation and reports whether provisioning started.
 - `email domain delete` deletes a sending domain.
 - `email message list` shows the recipient and the reason of a failure, and `--recipient` searches by address.
-- `email domain get` shows the return-path record, which a domain with manual DNS needs.
+- `email domain get` shows the return-path record and how long to keep the previous DKIM record.
 
 ### Changed
 
 - `email message get` shows a table with each delivery attempt. Its JSON and YAML have new fields, so update scripts that read them.
-- `email send` ends with an error that names the recipients it could not confirm.
+- `email send` shows each recipient's result before reporting an error if it cannot confirm the whole send.
 
 ### Removed
 
@@ -21,6 +21,8 @@
 ### Fixed
 
 - `storage bucket delete` no longer reports an error for a bucket that was never created.
+- `email message get` rejects a reply for a different message.
+- Mail server replies with control characters stay on one line in message tables.
 
 ## v0.30.0
 

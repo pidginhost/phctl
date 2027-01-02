@@ -207,6 +207,9 @@ var bucketRetryProvisionCmd = &cobra.Command{
 		if b.Id != id {
 			return fmt.Errorf("retrying bucket %d: server returned bucket %d", id, b.Id)
 		}
+		if b.Status != pidginhost.RESOURCESTATUSENUM_PROVISIONING {
+			return fmt.Errorf("retrying bucket %d: server reported status %q instead of provisioning", id, b.Status)
+		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), b,
 			"Bucket %d is being created again, status %s.\n", b.Id, b.Status)
 	},

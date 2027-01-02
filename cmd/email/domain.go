@@ -32,6 +32,14 @@ func printDomain(cmd *cobra.Command, d *pidginhost.SendingDomain) error {
 		output.PrintRow(tw, "Inbound mail:", d.UseInbound)
 		output.PrintRow(tw, "DKIM selector:", d.DkimSelector)
 		output.PrintRow(tw, "DKIM record:", d.DkimRecord)
+		if d.DkimPreviousSelector != "" {
+			output.PrintRow(tw, "Previous DKIM selector:", d.DkimPreviousSelector)
+			until := d.GetDkimPreviousRetireAt()
+			if until == "" {
+				until = "pending verification, keep the old record"
+			}
+			output.PrintRow(tw, "Previous record retires:", until)
+		}
 		output.PrintRow(tw, "Return-path CNAME:", d.ReturnPathRecord)
 		output.PrintRow(tw, "SPF record:", d.SpfRecord)
 		output.PrintRow(tw, "DMARC record:", d.DmarcRecord)
@@ -101,7 +109,8 @@ var domainAddCmd = &cobra.Command{
   freedns_external  FreeDNS, in the zone of an external domain (--managed-external-domain)
 
 With manual DNS, publish the DKIM record at <selector>._domainkey.<name> and the
-return-path CNAME at psrp.<name>. Both are required.`,
+return-path CNAME at psrp.<name>. Both are required. Keep your SPF record.
+Only add the optional DMARC record if no domain policy already applies.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		flags := cmd.Flags()
@@ -137,10 +146,7 @@ return-path CNAME at psrp.<name>. Both are required.`,
 					return errors.New("freedns_external requires a positive --managed-external-domain and no --managed-domain")
 				}
 			}
-			prompt := fmt.Sprintf("Publish mail records for %s in its FreeDNS zone? Records that are already there stay as they are.", name)
-			if body.GetUseInbound() {
-				prompt += " An MX record is added, so mail for the domain can start arriving here."
-			}
+			prompt := fmt.Sprintf("Publish mail records for %q in its FreeDNS zone? Records that are already there stay as they are.", name)
 			if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), prompt) {
 				return nil
 			}
@@ -196,7 +202,7 @@ var domainRotateDKIMCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		d, err := callOn(cmd, args[0], "rotating the DKIM key of sending domain",
-			"Issue a new DKIM key for sending domain %d? With manual DNS you must publish the new record yourself.",
+			"Issue a new DKIM key for sending domain %d? With manual DNS, publish the new record and run 'email domain verify'. Keep the old record until its retirement date.",
 			func(ctx context.Context, api *pidginhost.EmailAPIService, id int32) (*pidginhost.SendingDomain, *http.Response, error) {
 				return api.EmailDomainsRotateDkimCreate(ctx, id).Execute()
 			})
@@ -229,7 +235,7 @@ func init() {
 	domainAddCmd.Flags().String("dns-source", "", "Who publishes the records: manual, freedns_internal or freedns_external (required)")
 	domainAddCmd.Flags().Int32("managed-domain", 0, "ID of the registered domain whose FreeDNS zone to use")
 	domainAddCmd.Flags().Int32("managed-external-domain", 0, "ID of the external domain whose FreeDNS zone to use")
-	domainAddCmd.Flags().Bool("use-inbound", false, "Receive mail for the domain too")
+	domainAddCmd.Flags().Bool("use-inbound", false, "Request inbound mail (currently unavailable)")
 	for _, name := range []string{"service", "name", "dns-source"} {
 		_ = domainAddCmd.MarkFlagRequired(name)
 	}

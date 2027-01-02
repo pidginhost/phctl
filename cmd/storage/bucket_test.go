@@ -110,7 +110,7 @@ func TestStorageGroupExposesBucket(t *testing.T) {
 }
 
 func TestBucketSubcommands(t *testing.T) {
-	want := []string{"list", "get", "create", "delete", "resize", "visibility", "credentials"}
+	want := []string{"list", "get", "create", "delete", "retry-provision", "resize", "visibility", "credentials"}
 	have := map[string]bool{}
 	for _, c := range bucketCmd.Commands() {
 		have[c.Name()] = true
@@ -356,6 +356,8 @@ func TestBucketRetryProvisionFailures(t *testing.T) {
 		"refused":      {http.StatusBadRequest, `{"detail":"Insufficient funds."}`, "Insufficient funds."},
 		"no bucket":    {http.StatusAccepted, `null`, "server returned no bucket"},
 		"other bucket": {http.StatusAccepted, strings.Replace(bucketJSON, `"id":7`, `"id":8`, 1), "bucket 8"},
+		"unchanged":    {http.StatusAccepted, strings.Replace(bucketJSON, `"active"`, `"failed"`, 1), "failed"},
+		"no retry":     {http.StatusAccepted, bucketJSON, "active"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, out, _, err := run(t, bucketRetryProvisionCmd, []string{"7"},
