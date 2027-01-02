@@ -67,7 +67,8 @@ func TestExternalDomainAdd(t *testing.T) {
 		want, not  []string
 	}{
 		{"waiting", externalWaiting,
-			[]string{"waiting_for_proof", "dns01.example.net", "dns06.example.net", "_proof.example.test", "abc123", "2027-01-16T10:00:00Z", "instead of all the others"}, nil},
+			[]string{"waiting_for_proof", "dns01.example.net", "dns06.example.net", "_proof.example.test", "abc123",
+				"This request ends at 2027-01-16T10:00:00Z", "instead of all the others", "freedns external list"}, nil},
 		{"support", strings.Replace(externalWaiting, "waiting_for_proof", "contact_support", 1),
 			[]string{"contact_support", "Contact support"}, []string{"dns01.example.net", "abc123"}},
 	} {
@@ -75,6 +76,12 @@ func TestExternalDomainAdd(t *testing.T) {
 			out, err := runResponseCommand(t, "freedns external add example.test", "table", tc.body)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "waiting" {
+				copyAt := strings.Index(out, "copy your records")
+				if strings.Index(out, "abc123") >= copyAt || copyAt >= strings.Index(out, "dns01.example.net") {
+					t.Errorf("show how to preserve working DNS before changing nameservers: %s", out)
+				}
 			}
 			for _, want := range tc.want {
 				if !strings.Contains(out, want) {
@@ -100,17 +107,54 @@ func TestExternalDomainAdd(t *testing.T) {
 	})
 }
 
+func TestExternalDomainNormalizedName(t *testing.T) {
+	out, err := runResponseCommand(t, "freedns external add Example.Test.", "table", externalWaiting)
+	if err != nil || !strings.Contains(out, "example.test") {
+		t.Errorf("normalized domain: out = %q, err = %v", out, err)
+	}
+}
+
+func TestExternalDomainInvalidResponses(t *testing.T) {
+	const add = "freedns external add example.test"
+	for _, tc := range []struct{ name, command, body string }{
+		{"wrong domain", add, strings.Replace(externalWaiting, "example.test", "other.test", 1)},
+		{"no nameservers", add, strings.Replace(externalWaiting, `["dns01.example.net","dns06.example.net"]`, "[]", 1)},
+		{"blank nameserver", add, strings.Replace(externalWaiting, "dns01.example.net", " ", 1)},
+		{"no confirmation", "freedns external remove example.test", `{"message":null}`},
+	} {
+		for _, format := range []string{"table", "json"} {
+			t.Run(tc.name+"/"+format, func(t *testing.T) {
+				out, err := runResponseCommand(t, tc.command, format, tc.body)
+				if err == nil || out != "" {
+					t.Errorf("out = %q, err = %v, want an error without success output", out, err)
+				}
+			})
+		}
+	}
+}
+
 func TestExternalDomainList(t *testing.T) {
 	out, err := runResponseCommand(t, "freedns external list", "table", "["+externalWaiting+`,
+		{"domain":"ready.test","status":"waiting_for_nameservers","nameservers":["dns03.example.net","dns08.example.net"],
+		"txt_name":null,"txt_value":null,"ends_at":"2027-01-17T10:00:00Z"},
 		{"domain":"used.test","status":"active","nameservers":["dns02.example.net","dns07.example.net"],
 		"txt_name":null,"txt_value":null,"ends_at":null}]`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "DOMAIN STATUS NAMESERVERS ENDS AT " +
-		"example.test waiting_for_proof dns01.example.net, dns06.example.net 2027-01-16T10:00:00Z " +
-		"used.test active dns02.example.net, dns07.example.net <none>"
+	want := "DOMAIN STATUS NAMESERVERS DEADLINE " +
+		"example.test waiting_for_proof dns01.example.net, dns06.example.net request expires 2027-01-16T10:00:00Z " +
+		"ready.test waiting_for_nameservers dns03.example.net, dns08.example.net zone removed 2027-01-17T10:00:00Z " +
+		"used.test active dns02.example.net, dns07.example.net <none> " +
+		"DOMAIN TXT RECORD FOR PROOF OF CONTROL example.test _proof.example.test TXT abc123"
 	if got := strings.Join(strings.Fields(out), " "); got != want {
 		t.Errorf("table = %q, want %q", got, want)
+	}
+}
+
+func TestExternalDomainEmptyList(t *testing.T) {
+	out, err := runResponseCommand(t, "freedns external list", "json", "[]")
+	if err != nil || strings.TrimSpace(out) != "[]" {
+		t.Errorf("empty list = %q, err = %v", out, err)
 	}
 }

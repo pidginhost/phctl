@@ -22,8 +22,15 @@ var externalCmd = &cobra.Command{
 
 var externalListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List domains registered elsewhere and the nameservers they need",
-	Args:  cobra.NoArgs,
+	Short: "Show external domains, nameservers, proof records and deadlines",
+	Long: `Check existing requests and domains registered elsewhere.
+
+While waiting_for_proof, the request expires at the deadline. For a domain
+with working DNS, publish the TXT record at your current DNS provider first.
+Once the status is waiting_for_nameservers, copy your records to FreeDNS and
+set the listed nameservers at your registrar. If the registry still does not
+show them at the deadline, FreeDNS removes the domain and its zone.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := client.New()
 		if err != nil {
@@ -33,15 +40,54 @@ var externalListCmd = &cobra.Command{
 		if err != nil {
 			return cmdutil.APIError("listing external domains", err)
 		}
+		if domains == nil {
+			return fmt.Errorf("listing external domains: server returned no response")
+		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), domains, func(w io.Writer) {
 			tw := output.NewTabWriter(w)
-			output.PrintRow(tw, "DOMAIN", "STATUS", "NAMESERVERS", "ENDS AT")
+			output.PrintRow(tw, "DOMAIN", "STATUS", "NAMESERVERS", "DEADLINE")
 			for _, d := range domains {
-				output.PrintRow(tw, d.Domain, d.Status, strings.Join(d.Nameservers, ", "), output.Pstr(d.EndsAt.Get()))
+				output.PrintRow(tw, d.Domain, d.Status, strings.Join(d.Nameservers, ", "), externalDeadline(d))
+			}
+			// Keep long TXT values out of the status table.
+			showHeader := true
+			for _, d := range domains {
+				if proof := externalProof(d); proof != "" {
+					if showHeader {
+						fmt.Fprintln(tw)
+						output.PrintRow(tw, "DOMAIN", "TXT RECORD FOR PROOF OF CONTROL")
+						showHeader = false
+					}
+					output.PrintRow(tw, d.Domain, proof)
+				}
 			}
 			tw.Flush()
 		})
 	},
+}
+
+func externalDeadline(d pidginhost.ExternalDomain) string {
+	ends := d.EndsAt.Get()
+	if ends == nil {
+		return "<none>"
+	}
+	switch d.Status {
+	case pidginhost.EXTERNALDOMAINSTATUSENUM_WAITING_FOR_PROOF:
+		return "request expires " + *ends
+	case pidginhost.EXTERNALDOMAINSTATUSENUM_WAITING_FOR_NAMESERVERS:
+		return "zone removed " + *ends
+	default:
+		return *ends
+	}
+}
+
+func externalProof(d pidginhost.ExternalDomain) string {
+	name, value := d.TxtName.Get(), d.TxtValue.Get()
+	if d.Status != pidginhost.EXTERNALDOMAINSTATUSENUM_WAITING_FOR_PROOF ||
+		name == nil || value == nil || *name == "" || *value == "" {
+		return ""
+	}
+	return *name + "  TXT  " + *value
 }
 
 var externalIP string
@@ -49,13 +95,15 @@ var externalIP string
 var externalAddCmd = &cobra.Command{
 	Use:   "add <domain>",
 	Short: "Add a domain registered elsewhere",
-	Long: `Add a domain registered elsewhere and show the two nameservers it needs.
+	Long: `Add a domain registered elsewhere to FreeDNS.
 
-Set them at the domain's registrar. The zone is created once the registry shows
-them. If the domain already has a website or email, publish the TXT record first
-and change the nameservers after you copied your records.
+If the domain already has working DNS, publish the TXT record first. Wait for
+FreeDNS to create the zone, then copy your records with --source external
+before changing nameservers. Otherwise, set the nameservers at the registrar
+to prove control. If the status is contact_support, contact support first.
 
-Run it again to see the same request. Manage the records with --source external.`,
+Use "phctl freedns external list" to check an existing request. Adding the
+same domain again will fail.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := client.New()
@@ -73,6 +121,20 @@ Run it again to see the same request. Manage the records with --source external.
 		if resp == nil {
 			return fmt.Errorf("adding external domain: server returned no response")
 		}
+		want := strings.TrimSuffix(strings.TrimSpace(args[0]), ".")
+		if want == "" || !strings.EqualFold(want, strings.TrimSuffix(resp.Domain, ".")) {
+			return fmt.Errorf("adding external domain: server returned %q for %q", resp.Domain, args[0])
+		}
+		if resp.Status == pidginhost.EXTERNALDOMAINSTATUSENUM_WAITING_FOR_PROOF {
+			if len(resp.Nameservers) == 0 {
+				return fmt.Errorf("adding external domain: server returned no nameservers")
+			}
+			for _, ns := range resp.Nameservers {
+				if strings.TrimSpace(ns) == "" {
+					return fmt.Errorf("adding external domain: server returned a blank nameserver")
+				}
+			}
+		}
 		return output.Print(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp, func(w io.Writer) {
 			printExternal(w, resp)
 		})
@@ -85,16 +147,19 @@ func printExternal(w io.Writer, d *pidginhost.ExternalDomain) {
 		fmt.Fprintln(w, "Contact support to finish adding this domain.")
 		return
 	}
+	if proof := externalProof(*d); proof != "" {
+		fmt.Fprintln(w, "\nIf the domain has working DNS, publish this record at your current DNS provider first:")
+		fmt.Fprintf(w, "  %s\n", proof)
+		fmt.Fprintln(w, "Wait for FreeDNS to create the zone, then copy your records before changing nameservers.")
+	}
 	fmt.Fprintln(w, "\nSet these nameservers at the registrar, instead of all the others:")
 	for _, nameserver := range d.Nameservers {
 		fmt.Fprintf(w, "  %s\n", nameserver)
 	}
-	if name, value := d.TxtName.Get(), d.TxtValue.Get(); name != nil && value != nil {
-		fmt.Fprintf(w, "\nIf the domain already has a website or email, publish this TXT record first:\n  %s  %s\n", *name, *value)
-	}
 	if ends := d.EndsAt.Get(); ends != nil {
 		fmt.Fprintf(w, "\nThis request ends at %s.\n", *ends)
 	}
+	fmt.Fprintln(w, "Check the request with \"phctl freedns external list\".")
 }
 
 var externalRemoveCmd = &cobra.Command{
@@ -102,7 +167,8 @@ var externalRemoveCmd = &cobra.Command{
 	Short: "Remove a domain registered elsewhere, with its zone, or cancel its request",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(), fmt.Sprintf("Remove %s from FreeDNS and delete its DNS records?", args[0])) {
+		if !cmdutil.Force(cmd) && !confirm.Action(cmd.InOrStdin(), cmd.ErrOrStderr(),
+			fmt.Sprintf("Remove %q from FreeDNS? This cancels a pending request or deletes the zone and all its DNS records.", args[0])) {
 			return nil
 		}
 		c, err := client.New()
@@ -116,6 +182,9 @@ var externalRemoveCmd = &cobra.Command{
 		}
 		if resp == nil {
 			return fmt.Errorf("removing external domain: server returned no response")
+		}
+		if strings.TrimSpace(resp.Message) == "" {
+			return fmt.Errorf("removing external domain: server returned no confirmation")
 		}
 		return output.Result(cmd.OutOrStdout(), cmdutil.OutputFormat(cmd), resp, "%s\n", resp.Message)
 	},

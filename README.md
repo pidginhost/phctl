@@ -290,10 +290,18 @@ phctl email send --from news@mail.example.com --to you@example.com --subject "He
 # Check each recipient before resending to avoid duplicates.
 phctl email message list --service 5 --recipient you@example.com
 
-# FreeDNS for a domain registered elsewhere. Set the nameservers it shows.
+# FreeDNS for a domain registered elsewhere. Add it once, then check with list.
 phctl freedns external add example.com --ip 203.0.113.10
 phctl freedns external list
+# For contact_support, ask support to finish adding the domain.
+# For waiting_for_proof, prove control before the request expires.
+# With working DNS, publish the TXT record at your current provider first.
+# Otherwise, set only the listed nameservers at your registrar.
+# For waiting_for_nameservers, copy your records to FreeDNS before switching.
+# FreeDNS removes the zone if the registry still lacks those nameservers at the deadline.
 phctl freedns record list --domain example.com --source external
+# To cancel the request or delete the zone and its records, use
+# phctl freedns external remove example.com
 
 # Support tickets. A ticket or a reply takes one file.
 phctl support ticket create --subject "Help" --department 1 --message "Issue..."

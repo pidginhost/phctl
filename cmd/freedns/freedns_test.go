@@ -10,6 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/pidginhost/phctl/internal/clitest"
 )
 
 func TestFreeDNSCommandStructure(t *testing.T) {
@@ -63,57 +65,47 @@ func TestExternalSubcommands(t *testing.T) {
 	}
 }
 
-// capture runs a command against a server that records the request.
-func capture(t *testing.T, command *cobra.Command, domain, reply string) (requests []string, body map[string]any) {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests = append(requests, r.Method+" "+r.URL.Path)
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(reply))
-	}))
-	defer server.Close()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("PIDGINHOST_API_TOKEN", "test-token")
-	t.Setenv("PIDGINHOST_API_URL", server.URL)
-	command.SetOut(&bytes.Buffer{})
-	command.SetErr(&bytes.Buffer{})
-	command.SetIn(strings.NewReader("n\n"))
-	if err := command.RunE(command, []string{domain}); err != nil {
-		t.Fatalf("RunE: %v", err)
-	}
-	return requests, body
-}
-
 func TestExternalAddRequest(t *testing.T) {
 	const reply = `{"domain":"example.test","status":"waiting_for_proof","nameservers":["a.test","b.test"],
 		"txt_name":null,"txt_value":null,"ends_at":null}`
-	for _, ip := range []string{"", "192.0.2.10"} {
-		t.Run("ip="+ip, func(t *testing.T) {
-			prev := externalIP
-			externalIP = ip
-			t.Cleanup(func() { externalIP = prev })
-			requests, body := capture(t, externalAddCmd, "example.test", reply)
-			if len(requests) != 1 || requests[0] != "POST /api/freedns/dns/add-domain/" {
-				t.Fatalf("requests = %v", requests)
-			}
-			if got, has := body["ip"]; has != (ip != "") || (has && got != ip) || body["domain"] != "example.test" {
-				t.Errorf("request body = %v", body)
-			}
-		})
+	const path = "/api/freedns/dns/add-domain/"
+	add := clitest.Call{Method: "POST", Path: path, Body: `{"domain":"example.test"}`}
+	clitest.RunCases(t, Cmd, []clitest.Case{
+		{Name: "empty zone", Args: []string{"external", "add", "example.test"}, Reply: reply, Want: add},
+		{Name: "with IP", Args: []string{"external", "add", "example.test", "--ip", "192.0.2.10"}, Reply: reply,
+			Want: clitest.Call{Method: "POST", Path: path, Body: `{"domain":"example.test","ip":"192.0.2.10"}`}},
+		{Name: "already added", Args: []string{"external", "add", "example.test"}, Code: http.StatusBadRequest,
+			Reply: `{"domain":["Already in this account."]}`, Want: add, WantErr: "Already in this account."},
+	})
+}
+
+func TestExternalAddHelp(t *testing.T) {
+	help := externalAddCmd.Long
+	if !strings.Contains(help, "freedns external list") || strings.Contains(help, "Run it again") {
+		t.Errorf("help should direct users to list for an existing request: %s", help)
 	}
 }
 
-// Removing a domain deletes its zone.
 func TestExternalRemoveAsksFirst(t *testing.T) {
-	if requests, _ := capture(t, externalRemoveCmd, "example.test", `{"message":"ok"}`); len(requests) != 0 {
-		t.Fatalf("sent %v after the answer no", requests)
+	reply := clitest.Answer(200, `{"message":"Request cancelled."}`)
+	calls, out, _, err := clitest.Run(t, Cmd, "n\n", reply, "external", "remove", "example.test")
+	if err != nil || len(calls) != 0 || out != "" {
+		t.Fatalf("declined removal: requests = %+v, output = %q, err = %v", calls, out, err)
 	}
-	forced := &cobra.Command{RunE: externalRemoveCmd.RunE}
-	forced.Flags().Bool("force", true, "")
-	requests, body := capture(t, forced, "example.test", `{"message":"ok"}`)
-	if len(requests) != 1 || requests[0] != "POST /api/freedns/dns/remove-domain/" || body["domain"] != "example.test" {
-		t.Fatalf("requests = %v, body = %v", requests, body)
+	clitest.Refused(t, Cmd, []string{"external", "remove", "example.test\r\nother.test"},
+		`Remove "example.test\r\nother.test" from FreeDNS? This cancels a pending request or deletes the zone and all its DNS records. [y/N]`)
+	for _, force := range []bool{false, true} {
+		args := []string{"external", "remove", "example.test"}
+		input := "y\n"
+		if force {
+			args = append(args, "--force")
+			input = "n\n"
+		}
+		calls, out, prompt, err := clitest.Run(t, Cmd, input, reply, args...)
+		want := clitest.Call{Method: "POST", Path: "/api/freedns/dns/remove-domain/", Body: `{"domain":"example.test"}`}
+		if err != nil || len(calls) != 1 || calls[0] != want || out != "Request cancelled.\n" || (prompt == "") != force {
+			t.Errorf("%v: requests = %+v, output = %q, prompt = %q, err = %v", args, calls, out, prompt, err)
+		}
 	}
 }
 

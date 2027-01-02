@@ -123,6 +123,7 @@ func TestCommandsRejectMissingResponses(t *testing.T) {
 		"freedns domain activate example.test --ip 192.0.2.1",
 		"freedns domain deactivate example.test",
 		"freedns external add example.test",
+		"freedns external list",
 		"freedns external remove example.test",
 		"freedns record create --source internal --domain example.test --type A --name www --address 192.0.2.1",
 		"freedns record delete --source internal --domain example.test --line 1",
