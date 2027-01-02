@@ -32,7 +32,7 @@ func TestFreeDNSSubcommands(t *testing.T) {
 	for _, c := range Cmd.Commands() {
 		names[c.Name()] = true
 	}
-	for _, want := range []string{"domain", "record"} {
+	for _, want := range []string{"domain", "external", "record"} {
 		if !names[want] {
 			t.Errorf("missing subcommand %q", want)
 		}
@@ -48,6 +48,72 @@ func TestDomainSubcommands(t *testing.T) {
 		if !names[want] {
 			t.Errorf("domain missing subcommand %q", want)
 		}
+	}
+}
+
+func TestExternalSubcommands(t *testing.T) {
+	names := map[string]bool{}
+	for _, c := range externalCmd.Commands() {
+		names[c.Name()] = true
+	}
+	for _, want := range []string{"list", "add", "remove"} {
+		if !names[want] {
+			t.Errorf("external missing subcommand %q", want)
+		}
+	}
+}
+
+// capture runs a command against a server that records the request.
+func capture(t *testing.T, command *cobra.Command, domain, reply string) (requests []string, body map[string]any) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(reply))
+	}))
+	defer server.Close()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PIDGINHOST_API_TOKEN", "test-token")
+	t.Setenv("PIDGINHOST_API_URL", server.URL)
+	command.SetOut(&bytes.Buffer{})
+	command.SetErr(&bytes.Buffer{})
+	command.SetIn(strings.NewReader("n\n"))
+	if err := command.RunE(command, []string{domain}); err != nil {
+		t.Fatalf("RunE: %v", err)
+	}
+	return requests, body
+}
+
+func TestExternalAddRequest(t *testing.T) {
+	const reply = `{"domain":"example.test","status":"waiting_for_proof","nameservers":["a.test","b.test"],
+		"txt_name":null,"txt_value":null,"ends_at":null}`
+	for _, ip := range []string{"", "192.0.2.10"} {
+		t.Run("ip="+ip, func(t *testing.T) {
+			prev := externalIP
+			externalIP = ip
+			t.Cleanup(func() { externalIP = prev })
+			requests, body := capture(t, externalAddCmd, "example.test", reply)
+			if len(requests) != 1 || requests[0] != "POST /api/freedns/dns/add-domain/" {
+				t.Fatalf("requests = %v", requests)
+			}
+			if got, has := body["ip"]; has != (ip != "") || (has && got != ip) || body["domain"] != "example.test" {
+				t.Errorf("request body = %v", body)
+			}
+		})
+	}
+}
+
+// Removing a domain deletes its zone.
+func TestExternalRemoveAsksFirst(t *testing.T) {
+	if requests, _ := capture(t, externalRemoveCmd, "example.test", `{"message":"ok"}`); len(requests) != 0 {
+		t.Fatalf("sent %v after the answer no", requests)
+	}
+	forced := &cobra.Command{RunE: externalRemoveCmd.RunE}
+	forced.Flags().Bool("force", true, "")
+	requests, body := capture(t, forced, "example.test", `{"message":"ok"}`)
+	if len(requests) != 1 || requests[0] != "POST /api/freedns/dns/remove-domain/" || body["domain"] != "example.test" {
+		t.Fatalf("requests = %v, body = %v", requests, body)
 	}
 }
 

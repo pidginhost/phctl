@@ -290,6 +290,11 @@ phctl email send --from news@mail.example.com --to you@example.com --subject "He
 # Check each recipient before resending to avoid duplicates.
 phctl email message list --service 5 --recipient you@example.com
 
+# FreeDNS for a domain registered elsewhere. Set the nameservers it shows.
+phctl freedns external add example.com --ip 203.0.113.10
+phctl freedns external list
+phctl freedns record list --domain example.com --source external
+
 # Support tickets. A ticket or a reply takes one file.
 phctl support ticket create --subject "Help" --department 1 --message "Issue..."
 phctl support ticket reply 5 --message "The log is attached." --attach server.log

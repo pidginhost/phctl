@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `freedns external add`, `list` and `remove` use FreeDNS for domains registered at other companies.
+
 ## v0.31.0
 
 ### Added

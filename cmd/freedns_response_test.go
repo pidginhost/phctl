@@ -56,3 +56,61 @@ func TestDNSRecordListWithoutAddress(t *testing.T) {
 		t.Errorf("table = %q, want %q", got, want)
 	}
 }
+
+const externalWaiting = `{"domain":"example.test","status":"waiting_for_proof",
+	"nameservers":["dns01.example.net","dns06.example.net"],"txt_name":"_proof.example.test",
+	"txt_value":"abc123","ends_at":"2027-01-16T10:00:00Z"}`
+
+func TestExternalDomainAdd(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want, not  []string
+	}{
+		{"waiting", externalWaiting,
+			[]string{"waiting_for_proof", "dns01.example.net", "dns06.example.net", "_proof.example.test", "abc123", "2027-01-16T10:00:00Z", "instead of all the others"}, nil},
+		{"support", strings.Replace(externalWaiting, "waiting_for_proof", "contact_support", 1),
+			[]string{"contact_support", "Contact support"}, []string{"dns01.example.net", "abc123"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := runResponseCommand(t, "freedns external add example.test", "table", tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("output misses %q:\n%s", want, out)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(out, not) {
+					t.Errorf("output has %q:\n%s", not, out)
+				}
+			}
+		})
+	}
+	t.Run("json", func(t *testing.T) {
+		out, err := runResponseCommand(t, "freedns external add example.test", "json", externalWaiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got["txt_value"] != "abc123" {
+			t.Fatalf("JSON = %s, error = %v", out, err)
+		}
+	})
+}
+
+func TestExternalDomainList(t *testing.T) {
+	out, err := runResponseCommand(t, "freedns external list", "table", "["+externalWaiting+`,
+		{"domain":"used.test","status":"active","nameservers":["dns02.example.net","dns07.example.net"],
+		"txt_name":null,"txt_value":null,"ends_at":null}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "DOMAIN STATUS NAMESERVERS ENDS AT " +
+		"example.test waiting_for_proof dns01.example.net, dns06.example.net 2027-01-16T10:00:00Z " +
+		"used.test active dns02.example.net, dns07.example.net <none>"
+	if got := strings.Join(strings.Fields(out), " "); got != want {
+		t.Errorf("table = %q, want %q", got, want)
+	}
+}
